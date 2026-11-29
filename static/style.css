@@ -86,7 +86,7 @@ button.danger { background: #c0392b; }
 .saved-list li.active { border-color: #2d6cdf; background: #eaf1fd; }
 .saved-name { font-weight: 600; font-size: 14px; }
 .saved-meta { font-size: 12px; color: #777; margin: 2px 0 6px; }
-.saved-actions { display: flex; gap: 6px; }
+.saved-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .empty { color: #888; font-size: 14px; padding: 8px 0; }
 
 .message {
@@ -97,6 +97,7 @@ button.danger { background: #c0392b; }
     color: #155724;
 }
 .message.error { background: #f8d7da; color: #721c24; }
+.message .message-action { margin-left: 8px; padding: 2px 10px; }
 .hidden { display: none !important; }
 
 .filters { margin-bottom: 14px; }

@@ -120,6 +120,11 @@ Above the company list, **Filter:** narrows it by how each company is searched:
 
 **Reset** also turns the filter off, but leaves the ticks alone.
 
+When she has searched a company's site herself, **Searched** on its row marks it as checked today, with **Undo** in
+the message in case of a slip. Opening the site through the name link doesn't count. "checked X days ago" shows
+whichever is newer: her Searched click or the app's Check, Check selected or Check all. **Sort** has
+**Checked-Oldest to Newest** (never-checked companies first) and **Checked-Newest to Oldest** (never-checked last).
+
 ## Missing information
 
 The **Missing information** checkbox above the job list shows New, Interested and Applied jobs that have no

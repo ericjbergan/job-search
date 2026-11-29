@@ -59,9 +59,18 @@ async function api(path, options = {}) {
     return data;
 }
 
-function showMessage(text, isError = false) {
+// action: an optional {label, run} button after the text (Undo); clicking it runs once and hides the message.
+function showMessage(text, isError = false, action = null) {
     const el = document.getElementById('message');
     el.textContent = text;
+    if (action) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'small secondary message-action';
+        button.textContent = action.label;
+        button.onclick = () => { el.classList.add('hidden'); action.run(); };
+        el.append(' ', button);
+    }
     el.classList.toggle('error', isError);
     el.classList.remove('hidden');
     clearTimeout(showMessage.timer);
@@ -454,6 +463,11 @@ function benefitsTotal(c) {
 function sortCompanies(companies, how) {
     const byName = (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
     if (how === 'name') return companies.sort(byName);
+    if (how === 'checked_old' || how === 'checked_new') {  // KAN-38; never-checked ones count as oldest
+        const when = c => c.checked_at ? new Date(c.checked_at).getTime() : -Infinity;
+        const dir = how === 'checked_old' ? 1 : -1;
+        return companies.sort((a, b) => (when(a) === when(b) ? 0 : (when(a) < when(b) ? -dir : dir)) || byName(a, b));
+    }
     if (how === 'score') {
         return companies.sort((a, b) => {
             const sa = benefitsTotal(a), sb = benefitsTotal(b);
@@ -523,15 +537,39 @@ function renderCompanies() {
                 onclick="event.stopPropagation(); toggleCompanySelected(${c.id}, this.checked)" aria-label="Select ${esc(c.name)}">${companyNameHtml(c)}<span class="ats-tag ${c.ats === 'search' ? 'quota' : ''}">${esc(state.atsLabels[c.ats] || c.ats)}</span></div>
             ${scoreLine(c.benefits)}
             <div class="saved-meta">${esc(bits)}<br>
-                ${c.job_count} job${c.job_count === 1 ? '' : 's'} · ${c.last_checked_at ? 'checked ' + esc(relativeDate(c.last_checked_at)) : 'never checked'}</div>
+                ${c.job_count} job${c.job_count === 1 ? '' : 's'} · ${c.checked_at ? 'checked ' + esc(relativeDate(c.checked_at)) : 'never checked'}</div>
             <div class="saved-actions">
                 <button class="small" onclick="event.stopPropagation(); checkCompany(${c.id}, this)">Check</button>
+                <button class="small secondary" onclick="event.stopPropagation(); markSearched(${c.id})"
+                        title="You searched this company's site yourself: counts as checked today">Searched</button>
                 <button class="small secondary" onclick="event.stopPropagation(); openBenefits(${esc(JSON.stringify(c.name))})">Benefits</button>
                 <button class="small secondary" onclick="event.stopPropagation(); editCompany(${c.id})">Edit</button>
                 <button class="small danger" onclick="event.stopPropagation(); deleteCompany(${c.id})">Delete</button>
             </div>
         </li>`;
     }).join('');
+}
+
+// She searched the company's site herself (KAN-37): "checked" shows today, with Undo for a slip.
+async function markSearched(companyId) {
+    const c = state.companies.find(x => x.id === companyId);
+    try {
+        const r = await api(`/api/companies/${companyId}/searched`, { method: 'POST', body: {} });
+        await loadCompanies();
+        showMessage(`Marked ${c ? c.name : 'the company'} as searched today.`, false, {
+            label: 'Undo',
+            run: async () => {
+                try {
+                    await api(`/api/companies/${companyId}/searched`, { method: 'POST', body: { undo_to: r.previous } });
+                    await loadCompanies();
+                } catch (e) {
+                    showMessage(e.message, true);
+                }
+            },
+        });
+    } catch (e) {
+        showMessage(e.message, true);
+    }
 }
 
 // The company name opens its careers page in a new window (KAN-32); the rest of the row still
@@ -1489,7 +1527,7 @@ function jobEditHtml(job) {
                     ${safeUrl(job.resume_link) ? `<a href="${safeUrl(job.resume_link)}" target="_blank" rel="noopener noreferrer">Open ↗</a>` : ''}</span></label>
                 <label class="wide">Job listing copy location <input id="e-listing_copy_location-${id}" maxlength="100" value="${v('listing_copy_location')}"></label>
                 ${field('description', 'Job description', `<textarea id="e-description-${id}" class="desc-edit" rows="8">${v('description')}</textarea>`).replace('<label>', '<label class="wide">')}
-                <label class="wide">Chances of a call back &amp; why <textarea id="e-callback_chances-${id}" maxlength="250">${v('callback_chances')}</textarea></label>
+                <label class="wide">Chances of a call back &amp; why <textarea id="e-callback_chances-${id}" maxlength="500" rows="4">${v('callback_chances')}</textarea></label>
                 <label class="wide">Notes <textarea id="e-notes-${id}">${v('notes')}</textarea></label>
             </div>
             <button class="small" onclick="saveJobDetails(${id})">Save details</button>

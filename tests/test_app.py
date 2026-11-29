@@ -636,6 +636,38 @@ class RenameLinksJobsTests(FreshDbTest):
         self.assertEqual(len(self.client.get(f"/api/jobs?company_id={cid}").get_json()), 1)
 
 
+class SearchedCompanyTests(FreshDbTest):
+    """KAN-37: she marks a company as searched; "checked" is the newer of that and the app's Check."""
+
+    def company(self, cid):
+        return next(c for c in self.client.get("/api/companies").get_json() if c["id"] == cid)
+
+    def test_searched_counts_as_checked_and_can_be_undone(self):
+        cid = db.add_company({"name": "Acme", "ats": "search"})
+        self.assertIsNone(self.company(cid)["checked_at"])
+        r = self.client.post(f"/api/companies/{cid}/searched", json={}).get_json()
+        self.assertIsNone(r["previous"])
+        searched = self.company(cid)["searched_at"]
+        self.assertEqual(self.company(cid)["checked_at"], searched)
+
+        with db.connect() as conn:   # the app checked it later: that's newer
+            conn.execute("UPDATE companies SET last_checked_at = '2099-01-01T00:00:00+00:00' WHERE id = ?", (cid,))
+        self.assertEqual(self.company(cid)["checked_at"], "2099-01-01T00:00:00+00:00")
+        with db.connect() as conn:   # the app's check was older: her click wins
+            conn.execute("UPDATE companies SET last_checked_at = '2020-01-01T00:00:00+00:00' WHERE id = ?", (cid,))
+        self.assertEqual(self.company(cid)["checked_at"], searched)
+
+        again = self.client.post(f"/api/companies/{cid}/searched", json={}).get_json()
+        self.assertEqual(again["previous"], searched)
+        self.client.post(f"/api/companies/{cid}/searched", json={"undo_to": searched})   # Undo
+        self.assertEqual(self.company(cid)["searched_at"], searched)
+        self.client.post(f"/api/companies/{cid}/searched", json={"undo_to": None})
+        self.assertEqual(self.company(cid)["checked_at"], "2020-01-01T00:00:00+00:00")
+
+        self.assertEqual(self.client.post(f"/api/companies/{cid}/searched", json={"undo_to": "soon"}).status_code, 400)
+        self.assertEqual(self.client.post("/api/companies/999/searched", json={}).status_code, 404)
+
+
 class DefaultTitlesTests(FreshDbTest):
     def test_title_terms_merge(self):
         self.assertEqual(boards.title_terms("business analyst", "product owner, Business Analyst"),
@@ -1019,7 +1051,8 @@ class EditJobDetailsTests(FreshDbTest):
                          ("SRC-12", "2026-11-20", 1, 0, None))
         self.assertEqual(j["resume_link"], "https://careers.acme.example/me")
         self.assertEqual(self.patch(resume_submitted="11/20/2026").status_code, 400)
-        self.assertEqual(self.patch(callback_chances="x" * 251).status_code, 400)
+        self.assertEqual(self.patch(callback_chances="x" * 500).status_code, 200)   # KAN-35: twice the old 250
+        self.assertEqual(self.patch(callback_chances="x" * 501).status_code, 400)
         self.assertEqual(self.patch(work_mode="sometimes").status_code, 400)
 
     def test_listing_edits_survive_recheck_others_refresh(self):

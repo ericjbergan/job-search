@@ -266,6 +266,19 @@ def api_delete_company(company_id):
     return jsonify({"ok": True})
 
 
+@app.route("/api/companies/<int:company_id>/searched", methods=["POST"])
+def api_company_searched(company_id):
+    """She searched the company's site herself (KAN-37). {"undo_to": <earlier value>} puts back what was there."""
+    data = request.get_json(silent=True) or {}
+    try:
+        previous = db.mark_searched(company_id, data["undo_to"] if "undo_to" in data else db.SEARCHED_NOW)
+    except LookupError as e:
+        return _error(str(e), 404)
+    except (TypeError, ValueError):
+        return _error("That isn't a date")
+    return jsonify({"previous": previous, "company": db.get_company(company_id)})
+
+
 @app.route("/api/companies/<int:company_id>/check", methods=["POST"])
 def api_check_company(company_id):
     company = db.get_company(company_id)

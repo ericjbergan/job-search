@@ -47,7 +47,8 @@ CREATE TABLE IF NOT EXISTS companies (
     rating          REAL,
     notes           TEXT,
     created_at      TEXT NOT NULL,
-    last_checked_at TEXT
+    last_checked_at TEXT,
+    searched_at     TEXT
 );
 
 -- Benefits per employer, keyed by a normalized company name so any job's company
@@ -181,7 +182,7 @@ APPLICATION_FIELDS = {
     "resume_submitted": ("date", None),
     "cover_letter": ("bool", None),
     "resume_link": ("link", 500),
-    "callback_chances": ("text", 250),
+    "callback_chances": ("text", 500),
     "response_date": ("date", None),
     "interviewed": ("bool", None),
     "listing_copy_location": ("text", 100),
@@ -206,6 +207,9 @@ INTEREST_LEVELS = ("high", "medium", "low")
 
 def db_path():
     return os.getenv("JOBSEARCH_DB", DEFAULT_DB_PATH)
+
+
+SEARCHED_NOW = object()
 
 
 def now_iso():
@@ -249,7 +253,7 @@ def init_db(seed_path=SEED_PATH):
 def _migrate(conn):
     """Add columns introduced after a database was first created."""
     added = {
-        "companies": (("priority", "INTEGER"), ("rating", "REAL")),
+        "companies": (("priority", "INTEGER"), ("rating", "REAL"), ("searched_at", "TEXT")),
         "jobs": (("req_number", "TEXT"), ("closes_at", "TEXT"), ("applied_at", "TEXT"),
                  ("work_mode", "TEXT"), ("work_mode_source", "TEXT"), ("also_found", "TEXT"),
                  ("interest_level", "TEXT"), ("added_by_hand", "INTEGER NOT NULL DEFAULT 0"),
@@ -550,7 +554,32 @@ def list_companies():
             FROM companies c LEFT JOIN jobs j ON j.company_id = c.id
             GROUP BY c.id ORDER BY COALESCE(c.priority, 99), c.name COLLATE NOCASE
         """).fetchall()
-    return [dict(r) for r in rows]
+    return [{**dict(r), "checked_at": checked_at(r)} for r in rows]
+
+
+def checked_at(company):
+    """When the company was last looked at: the app's Check or her Searched click, whichever is newer (KAN-37)."""
+    dates = [d for d in (company["last_checked_at"], company["searched_at"]) if d]
+    return max(dates, key=_when) if dates else None
+
+
+def _when(iso):
+    d = datetime.fromisoformat(iso.replace("Z", "+00:00"))
+    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+
+
+def mark_searched(company_id, when=SEARCHED_NOW):
+    """She searched this company's site herself. when: SEARCHED_NOW, or the earlier value to put back (Undo).
+    Returns the value it replaced."""
+    if when is not SEARCHED_NOW and when is not None:
+        when = _when(str(when)).isoformat()  # ValueError if it isn't a date
+    with connect() as conn:
+        row = conn.execute("SELECT searched_at FROM companies WHERE id = ?", (company_id,)).fetchone()
+        if not row:
+            raise LookupError("Company not found")
+        conn.execute("UPDATE companies SET searched_at = ? WHERE id = ?",
+                     (now_iso() if when is SEARCHED_NOW else when, company_id))
+    return row["searched_at"]
 
 
 def get_company(company_id):
