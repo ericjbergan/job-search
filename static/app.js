@@ -134,9 +134,36 @@ function shortDate(iso) {
                                                          ...(dateOnly ? { timeZone: 'UTC' } : {}) });
 }
 
+// Calendar days from today to the closing date (0 = closes today, negative = already closed), or null.
+// Plain dates count as that day, not converted to local time (see shortDate).
+function closingDays(iso) {
+    if (!iso || !/^\d{4}-\d{2}-\d{2}/.test(iso)) return null;
+    const dateOnly = /^\d{4}-\d{2}-\d{2}(T00:00(:00(\.0+)?)?(Z|[+-]00:?00)?)?$/.test(iso);
+    const d = new Date(iso);
+    if (isNaN(d)) return null;
+    const close = dateOnly ? Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate())
+                           : Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+    const now = new Date();
+    return Math.round((close - Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())) / 86400000);
+}
+
+// "2026-12-05" for a closing date (the same calendar day closingDays counts to).
+function closingDayIso(iso) {
+    const days = closingDays(iso);
+    if (days === null) return '';
+    const now = new Date();
+    return new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) + days * 86400000).toISOString().slice(0, 10);
+}
+
+// Pink card (KAN-41): a New or Interested job closing today through 3 days from now.
+function closingSoon(job) {
+    const days = closingDays(job.closes_at);
+    return ['new', 'interested'].includes(job.status) && days !== null && days >= 0 && days <= 3;
+}
+
 function closesText(iso) {
-    if (!iso) return '';
-    const days = Math.ceil((new Date(iso).getTime() - Date.now()) / 86400000);
+    const days = closingDays(iso);
+    if (days === null) return '';
     if (days < 0) return `closed ${shortDate(iso)}`;
     if (days === 0) return 'closes today';
     return days <= 14 ? `closes in ${days} day${days === 1 ? '' : 's'}` : `closes ${shortDate(iso)}`;
@@ -161,7 +188,86 @@ async function setInterest(event, jobId, level, current) {
 // One-click flags on the job card (Interested / Applied / Not a fit). Clicking the active one clears it back to "new".
 async function toggleFlag(event, jobId, status, current) {
     event.stopPropagation();
+    if (status === 'not_a_fit' && current !== status) return markNotFit(jobId);
     await updateJob(jobId, { status: current === status ? 'new' : status });
+}
+
+// --- why a job is Not a fit (KAN-40) ----------------------------------------------------------
+// Marking a job Not a fit asks for a reason (required; Cancel leaves the status as it was).
+// Jobs marked before this have none: their "No reason" tag adds one, and any reason tag changes it.
+
+async function markNotFit(jobId) {
+    const reason = await askNotFitReason(jobId, null);
+    if (!reason) return false;
+    await updateJob(jobId, { status: 'not_a_fit', not_fit_reason: reason });
+    return true;
+}
+
+async function changeNotFitReason(event, jobId, current) {
+    event.stopPropagation();
+    const reason = await askNotFitReason(jobId, current || null);
+    if (reason && reason !== current) await updateJob(jobId, { not_fit_reason: reason });
+}
+
+// The status menu in a job's details: Not a fit asks why first; Cancel puts the menu back.
+async function changeStatus(jobId, select, current) {
+    if (select.value === 'not_a_fit' && current !== 'not_a_fit') {
+        if (!await markNotFit(jobId)) select.value = current;
+        return;
+    }
+    await updateJob(jobId, { status: select.value });
+}
+
+// Resolves to the reason key she picked, or null if she cancelled.
+function askNotFitReason(jobId, current) {
+    const job = (state.listedJobs || []).find(j => j.id === jobId) || {};
+    let modal = document.getElementById('notFitModal');
+    if (!modal) {
+        modal = document.createElement('div');
+        modal.id = 'notFitModal';
+        modal.className = 'rank-modal hidden';
+        document.body.appendChild(modal);
+    }
+    return new Promise(resolve => {
+        const onKey = e => { if (e.key === 'Escape') done(null); };
+        const done = value => { modal.classList.add('hidden'); document.removeEventListener('keydown', onKey); resolve(value); };
+        document.addEventListener('keydown', onKey);
+        modal.onclick = e => { if (e.target === modal) done(null); };
+        modal.innerHTML = `<div class="rank-modal-box not-fit-box" role="dialog" aria-label="Why is this job not a fit?">
+            <div class="rank-modal-head"><h3>Why is this job not a fit?</h3></div>
+            <div class="rank-modal-job">${esc(job.title || '')}${job.company ? ' · ' + esc(job.company) : ''}</div>
+            <div class="not-fit-options">
+                ${state.notFitReasonOrder.map(key => `<button type="button" class="not-fit-option ${key === current ? 'on' : ''}"
+                    data-reason="${esc(key)}">${esc(state.notFitReasons[key])}</button>`).join('')}
+            </div>
+            <button type="button" class="small secondary not-fit-cancel">Cancel</button>
+        </div>`;
+        modal.querySelectorAll('.not-fit-option').forEach(b => { b.onclick = () => done(b.dataset.reason); });
+        modal.querySelector('.not-fit-cancel').onclick = () => done(null);
+        modal.classList.remove('hidden');
+        modal.querySelector('.not-fit-option').focus();
+    });
+}
+
+function notFitTag(job) {
+    const label = state.notFitReasons[job.not_fit_reason];
+    return `<button type="button" class="badge not-fit-reason ${label ? '' : 'missing'}"
+        title="${label ? 'Change why this job is not a fit' : 'Add why this job is not a fit'}"
+        onclick="changeNotFitReason(event, ${job.id}, '${esc(job.not_fit_reason || '')}')">${label ? 'Why: ' + esc(label) : 'No reason – add one'}</button> `;
+}
+
+// Above the list on the Not a fit tab: how many jobs for each reason.
+function renderNotFitCounts(jobs) {
+    const box = document.getElementById('notFitCounts');
+    if (!box) return;
+    const fits = jobs.filter(j => j.status === 'not_a_fit');
+    if (state.status !== 'not_a_fit' || !fits.length) { box.classList.add('hidden'); return; }
+    const counts = {};
+    fits.forEach(j => { const k = state.notFitReasons[j.not_fit_reason] ? j.not_fit_reason : ''; counts[k] = (counts[k] || 0) + 1; });
+    const parts = state.notFitReasonOrder.filter(k => counts[k]).map(k => `${esc(state.notFitReasons[k])} <b>${counts[k]}</b>`);
+    if (counts['']) parts.push(`No reason <b>${counts['']}</b>`);
+    box.innerHTML = `<span class="reason-counts-label">Why not a fit:</span> ${parts.join(' · ')}`;
+    box.classList.remove('hidden');
 }
 
 // --- meta / usage ------------------------------------------------------------
@@ -169,6 +275,8 @@ async function toggleFlag(event, jobId, status, current) {
 async function loadMeta() {
     const meta = await api('/api/meta');
     state.statuses = meta.statuses;
+    state.notFitReasons = Object.fromEntries(meta.not_fit_reasons);
+    state.notFitReasonOrder = meta.not_fit_reasons.map(([key]) => key);
     state.atsLabels = meta.ats_labels;
     state.atsHints = meta.ats_token_hints;
     state.priorities = meta.priorities;
@@ -848,6 +956,7 @@ async function loadJobs() {
     if (!fillBtn.dataset.busy) fillBtn.textContent = `Reload these ${reloadable} from their listings`;
     // The ranking button shows on the Interested tab; its counts change as jobs are marked Interested.
     loadRankStatus().catch(() => {});
+    renderNotFitCounts(jobs);
     if (jobs.length === 0) {
         list.innerHTML = '<div class="panel empty">No jobs match. Run a search to add some.</div>';
         return;
@@ -861,7 +970,7 @@ function renderJobSummary(job) {
     const closes = closesText(job.closes_at);
     const interested = job.status === 'interested', applied = job.status === 'applied', notFit = job.status === 'not_a_fit';
     return `
-    <div class="job status-${esc(job.status)}" id="job-${job.id}">
+    <div class="job status-${esc(job.status)}${closingSoon(job) ? ' closing-soon' : ''}" id="job-${job.id}">
         <div class="job-summary" onclick="toggleJob(${job.id})">
             <div>
                 <div class="job-title">${esc(job.title)}</div>
@@ -873,6 +982,7 @@ function renderJobSummary(job) {
                 ${job.has_description ? '' : '<span class="badge no-desc" title="No job description saved yet">No description</span> '}
                 ${job.missing_benefits && job.missing_benefits.length ? `<span class="badge no-desc" title="Add them with the company's Benefits button">${job.missing_benefits.length === 4 ? 'No benefits' : 'No ' + esc(job.missing_benefits.join(', '))} rating${job.missing_benefits.length === 1 ? '' : 's'}</span> ` : ''}
                 <span class="badge status-badge ${esc(job.status)}">${esc(STATUS_LABELS[job.status] || job.status)}${applied && job.applied_at ? ' ' + esc(shortDate(job.applied_at)) : ''}${job.interest_level && (interested || applied) ? ' · ' + esc(INTEREST_LABELS[job.interest_level]) : ''}</span>
+                ${notFit ? notFitTag(job) : ''}
                 <div class="flag-buttons">
                     <button class="flag ${interested ? 'on interested' : ''}" onclick="toggleFlag(event, ${job.id}, 'interested', '${esc(job.status)}')">★ Interested</button>
                     <button class="flag ${applied ? 'on applied' : ''}" onclick="toggleFlag(event, ${job.id}, 'applied', '${esc(job.status)}')">✓ Applied</button>
@@ -914,7 +1024,7 @@ async function openJob(jobId, closeOthers) {
     detail.innerHTML = `
         <div class="detail-controls">
             <label>Status
-                <select onchange="updateJob(${job.id}, { status: this.value })">
+                <select onchange="changeStatus(${job.id}, this, '${esc(job.status)}')">
                     ${state.statuses.map(s => `<option value="${s}" ${s === job.status ? 'selected' : ''}>${esc(STATUS_LABELS[s] || s)}</option>`).join('')}
                 </select>
             </label>
@@ -1050,7 +1160,7 @@ async function fillMissingDescriptions(button) {
 async function updateJob(jobId, fields) {
     try {
         await api(`/api/jobs/${jobId}`, { method: 'PATCH', body: fields });
-        if ('status' in fields || 'interest_level' in fields) {
+        if ('status' in fields || 'interest_level' in fields || 'not_fit_reason' in fields) {
             await loadMeta();
             await loadJobs();
         } else {
@@ -1485,7 +1595,7 @@ async function saveJobCompany(event, jobId) {
 
 // Listing details (filled in from the site, editable) and her own application fields.
 // Listing fields are sent only when changed, so ones she hasn't touched keep updating from the site.
-const LISTING_FIELDS = ['req_number', 'pay', 'work_mode', 'location', 'posted_at', 'description'];
+const LISTING_FIELDS = ['req_number', 'pay', 'work_mode', 'location', 'posted_at', 'closes_at', 'description'];
 const OWN_TEXT_FIELDS = ['resume_submitted', 'response_date', 'resume_link', 'listing_copy_location', 'callback_chances', 'notes'];
 const OWN_CHECK_FIELDS = ['cover_letter', 'interviewed'];
 
@@ -1493,11 +1603,12 @@ function jobEditHtml(job) {
     const id = job.id, v = k => esc(job[k] || '');
     const day = iso => esc((iso || '').slice(0, 10));
     const payNow = job.salary_text || salaryText(job);
+    const closeDay = closingDayIso(job.closes_at);  // '' when there's no closing date
     const edited = JSON.parse(job.edited_fields || '[]');
     const mark = k => edited.includes(k) ? ' <span class="edited" title="You changed this; checks won’t overwrite it">edited</span>' : '';
     const field = (k, label, input) => `<label>${label}${mark(k)} ${input}</label>`;
     const initial = { req_number: job.req_number || '', pay: payNow || '', work_mode: job.work_mode || '',
-                      location: job.location || '', posted_at: (job.posted_at || '').slice(0, 10),
+                      location: job.location || '', posted_at: (job.posted_at || '').slice(0, 10), closes_at: closeDay,
                       description: job.description || '' };
     return `
         <div class="job-edit" data-initial="${esc(JSON.stringify(initial))}" id="edit-${id}">
@@ -1510,6 +1621,7 @@ function jobEditHtml(job) {
             <div class="edit-grid">
                 ${field('req_number', 'Reference Number', `<input id="e-req_number-${id}" maxlength="100" value="${v('req_number')}">`)}
                 ${field('posted_at', 'Date Posted', `<input type="date" id="e-posted_at-${id}" value="${day(job.posted_at)}">`)}
+                ${field('closes_at', 'Closing Date', `<input type="date" id="e-closes_at-${id}" value="${esc(closeDay)}" title="Optional: the last day to apply, when the listing gives one">`)}
                 ${field('pay', 'Pay', `<input id="e-pay-${id}" maxlength="100" value="${esc(payNow || '')}" placeholder="e.g. $85,000 - $100,000">`)}
                 ${field('work_mode', 'Work Style', `<select id="e-work_mode-${id}">
                     ${[['', 'Unknown'], ['remote', 'Remote'], ['hybrid', 'Hybrid'], ['onsite', 'On-site']].map(([val, label]) =>
@@ -1525,7 +1637,7 @@ function jobEditHtml(job) {
                 <label class="wide">Resume Update page
                     <span class="link-row"><input id="e-resume_link-${id}" value="${v('resume_link')}" placeholder="https://…">
                     ${safeUrl(job.resume_link) ? `<a href="${safeUrl(job.resume_link)}" target="_blank" rel="noopener noreferrer">Open ↗</a>` : ''}</span></label>
-                <label class="wide">Job listing copy location <input id="e-listing_copy_location-${id}" maxlength="100" value="${v('listing_copy_location')}"></label>
+                <label class="wide">Job listing copy location <input id="e-listing_copy_location-${id}" maxlength="200" value="${v('listing_copy_location')}"></label>
                 ${field('description', 'Job description', `<textarea id="e-description-${id}" class="desc-edit" rows="8">${v('description')}</textarea>`).replace('<label>', '<label class="wide">')}
                 <label class="wide">Chances of a call back &amp; why <textarea id="e-callback_chances-${id}" maxlength="500" rows="4">${v('callback_chances')}</textarea></label>
                 <label class="wide">Notes <textarea id="e-notes-${id}">${v('notes')}</textarea></label>
@@ -1544,6 +1656,7 @@ function jobDetailsView(job, payNow) {
     const items = [
         ['Reference Number', esc(job.req_number || '')],
         ['Date Posted', esc(shortDate(job.posted_at) || '')],
+        ['Closing Date', closingDays(job.closes_at) === null ? '' : esc(shortDate(job.closes_at))],
         ['Pay', esc(payNow || '')],
         ['Work Style', esc(modes[job.work_mode] || '')],
         ['Location', esc(job.location || '')],

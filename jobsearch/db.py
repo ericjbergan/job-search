@@ -113,6 +113,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     response_date   TEXT,
     interviewed     INTEGER,
     listing_copy_location TEXT,
+    not_fit_reason  TEXT,
     edited_fields   TEXT,
     added_by_hand   INTEGER NOT NULL DEFAULT 0,
     found_where     TEXT,
@@ -185,7 +186,7 @@ APPLICATION_FIELDS = {
     "callback_chances": ("text", 500),
     "response_date": ("date", None),
     "interviewed": ("bool", None),
-    "listing_copy_location": ("text", 100),
+    "listing_copy_location": ("text", 200),
 }
 # Listing details she can correct. Once edited, a re-check or search won't overwrite them:
 # edit name -> the columns the listing would otherwise refresh.
@@ -195,12 +196,21 @@ LISTING_EDITS = {
     "work_mode": ("work_mode", "work_mode_source", "is_remote"),
     "location": ("location",),
     "posted_at": ("posted_at",),
+    "closes_at": ("closes_at",),
     "description": ("description",),
 }
 MAX_DESCRIPTION = 50000
 # Shorter than this counts as "no description" (too little for skills or match scoring to read).
 MIN_DESCRIPTION = 200
-EDITABLE_JOB_FIELDS = ("status", "notes", "interest_level", *APPLICATION_FIELDS)
+EDITABLE_JOB_FIELDS = ("status", "notes", "interest_level", "not_fit_reason", *APPLICATION_FIELDS)
+# Why a job is Not a fit (KAN-40): key -> label. Required when she marks a job Not a fit.
+NOT_FIT_REASONS = {
+    "location": "Location is an issue",
+    "clearance": "Current Government clearance required",
+    "no_interest": "No interest",
+    "qualifications": "Lack of Qualifications",
+    "no_longer_available": "Job no longer available",
+}
 # How much she wants a job she's marked Interested or Applied.
 INTEREST_LEVELS = ("high", "medium", "low")
 
@@ -260,13 +270,15 @@ def _migrate(conn):
                  ("found_where", "TEXT"), ("reference_number", "TEXT"), ("resume_submitted", "TEXT"),
                  ("cover_letter", "INTEGER"), ("resume_link", "TEXT"), ("callback_chances", "TEXT"),
                  ("response_date", "TEXT"), ("interviewed", "INTEGER"), ("listing_copy_location", "TEXT"),
-                 ("edited_fields", "TEXT"), ("skills_read_hash", "TEXT")),
+                 ("edited_fields", "TEXT"), ("skills_read_hash", "TEXT"), ("not_fit_reason", "TEXT")),
     }
     for table, columns in added.items():
         cols = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
         for name, decl in columns:
             if name not in cols:
                 conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")
+    # Some listings sent the word "null" as their closing date.
+    conn.execute("UPDATE jobs SET closes_at = NULL WHERE lower(trim(closes_at)) IN ('', 'null', 'none')")
 
 
 def seed_db(seed_path=SEED_PATH):
@@ -666,7 +678,7 @@ def _job_values(job):
         "salary_period": (salary_period or "").upper() or None,
         "salary_text": salary_text,
         "req_number": job.get("job_req_id"),
-        "closes_at": job.get("job_closes_at") or job.get("job_offer_expiration_datetime_utc"),
+        "closes_at": _real_date(job.get("job_closes_at") or job.get("job_offer_expiration_datetime_utc")),
         "work_mode": mode,
         "work_mode_source": mode_source,
         "apply_link": job.get("job_apply_link"),
@@ -674,6 +686,12 @@ def _job_values(job):
         "description": job.get("job_description"),
         "raw_json": json.dumps(job),
     }
+
+
+def _real_date(value):
+    """A date from a listing, or None for blanks and placeholders like "null"."""
+    value = str(value or "").strip()
+    return value if re.match(r"\d{4}-\d{2}-\d{2}", value) else None
 
 
 def _same_place(a, b):
@@ -849,7 +867,7 @@ def list_jobs(status=None, search_id=None, company_id=None, text=None, remote_on
     sql = ["SELECT j.id, j.company_id, j.title, j.company, j.location, j.is_remote, j.employment_type,",
            "j.posted_at, j.salary_min, j.salary_max, j.salary_period, j.salary_text,",
            "j.req_number, j.closes_at, j.applied_at, j.work_mode, j.work_mode_source, j.interest_level,",
-           "j.added_by_hand, j.found_where,",
+           "j.added_by_hand, j.found_where, j.not_fit_reason,",
            "j.apply_link, j.publisher, j.status, j.notes, j.first_seen_at, j.last_seen_at,",
            f"length(COALESCE(j.description, '')) >= {MIN_DESCRIPTION} AS has_description",
            "FROM jobs j"]
@@ -1174,6 +1192,8 @@ def _listing_edit_columns(name, value):
         return {"location": _clean_value("location", "text", 200, value)}
     if name == "posted_at":
         return {"posted_at": _clean_value("date posted", "date", None, value)}
+    if name == "closes_at":
+        return {"closes_at": _clean_value("closing date", "date", None, value)}
     if name == "description":
         text = re.sub(r"\n{3,}", "\n\n", (value or "").replace("\r\n", "\n")).strip()
         if len(text) > MAX_DESCRIPTION:
@@ -1214,6 +1234,7 @@ def update_job(job_id, fields):
     if not updates:
         return
     with connect() as conn:
+        _check_not_fit_reason(conn, job_id, updates)
         # Remember when it was marked applied; un-marking (back to new/interested) clears it.
         if updates.get("status") == "applied":
             current = conn.execute("SELECT applied_at, resume_submitted FROM jobs WHERE id = ?", (job_id,)).fetchone()
@@ -1232,6 +1253,25 @@ def update_job(job_id, fields):
             f"UPDATE jobs SET {', '.join(f'{k} = ?' for k in updates)} WHERE id = ?",
             list(updates.values()) + [job_id],
         )
+
+
+def _check_not_fit_reason(conn, job_id, updates):
+    """Marking a job Not a fit needs a reason (KAN-40); a reason only goes on a Not a fit job,
+    and leaving Not a fit clears it."""
+    row = conn.execute("SELECT status FROM jobs WHERE id = ?", (job_id,)).fetchone()
+    current = row["status"] if row else None
+    status = updates.get("status", current)
+    if "not_fit_reason" in updates:
+        reason = (updates["not_fit_reason"] or "").strip() or None
+        if reason not in NOT_FIT_REASONS:
+            raise ValueError("Pick why this job is not a fit")
+        if status != "not_a_fit":
+            raise ValueError("Only a Not a fit job has a reason")
+        updates["not_fit_reason"] = reason
+    elif status == "not_a_fit" and current != "not_a_fit":
+        raise ValueError("Pick why this job is not a fit")
+    if status != "not_a_fit":
+        updates["not_fit_reason"] = None
 
 
 def status_counts():

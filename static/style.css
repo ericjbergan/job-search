@@ -488,3 +488,18 @@ button.add-btn.small-add { font-size: 12px; padding: 4px 12px; margin-left: 6px;
 .tl-pv-changed { background: #fff6c8; }
 .tl-missing .tl-field { background: #eceef1; }
 .tailor-warn { color: #b3261e; background: #fdecea; border-radius: 4px; padding: 4px 8px; margin-bottom: 8px; }
+
+/* KAN-41: New / Interested jobs closing today through 3 days out */
+.job.closing-soon { background: #ffe4ec; }
+.job.closing-soon .closes { color: #c2185b; }
+
+/* KAN-40: why a job is Not a fit */
+button.badge.not-fit-reason { border: 1px solid #A6A6A6; background: #f2f2f2; color: #444; cursor: pointer; font: inherit; font-size: 12px; }
+button.badge.not-fit-reason:hover { background: #e6e6e6; filter: none; }
+button.badge.not-fit-reason.missing { border-style: dashed; color: #b35c00; background: #fff; }
+.not-fit-options { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 12px; }
+button.not-fit-option { text-align: left; background: #fff; color: #1f3a5f; border: 1px solid #ccd; }
+button.not-fit-option:hover, button.not-fit-option:focus { background: #f0f4fb; filter: none; }
+button.not-fit-option.on { border-color: #1f3a5f; font-weight: 600; }
+.reason-counts { background: #fff; border-radius: 8px; padding: 8px 12px; margin-bottom: 10px; font-size: 13px; color: #444; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08); }
+.reason-counts-label { font-weight: 600; color: #1f3a5f; }

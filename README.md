@@ -7,6 +7,12 @@ A small Flask app for running job searches on demand and tracking the results in
 - **Starter data:** a brand-new database is loaded once from `seed/seed.json` — 56 Columbus-area companies (priority, Glassdoor rating, notes) and two saved Business Analyst searches.
 - **Benefits:** each job shows the benefits its posting mentions (401(k) match, PTO days, pension, bonus, tuition, parental leave...). A **Benefits** panel — from any job, even if its company isn't saved, or from the company list — holds Retirement / Sick & PTO / Commute / Bonus scores on the spreadsheet's 1-4 scales plus notes. **Look up benefits** (needs `OPENAI_API_KEY`) follows "benefits" links from the listing and careers site and has ChatGPT pull out facts, keeping each one's quote and source; quotes are checked against the page. When no page can be found it uses ChatGPT web search instead (marked "verify"). Suggested scores never overwrite the ones you've entered.
 - **Tracking:** every job gets a status (new, interested, applied, interviewing, offer, rejected, not a fit) and notes. Re-running a search never overwrites them.
+  Marking a job **Not a fit** asks why (location, clearance, no interest, qualifications, no longer available);
+  Cancel leaves the status as it was. The reason shows as a tag on the card, and clicking it changes the reason, or adds
+  one to jobs marked before reasons existed. The Not a fit tab shows how many jobs have each reason.
+- **Closing soon:** New and Interested jobs closing between today and 3 days from now are highlighted pink. The closing
+  date comes from the listing when it gives one; she can also set or change it under the job's details (Edit), and a
+  date she set isn't replaced by the listing's.
 - **Back up** saves a dated copy of `jobs.db` (`jobs-YYYY-MM-DD.db`, one per day) to a **Job Search backups** folder in OneDrive, which syncs it off the computer. Set `BACKUP_DIR` in `.env` to use a different folder. The database is never pushed to GitHub: the repo is public.
 
 ## Setup (Windows)

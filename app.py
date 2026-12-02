@@ -56,6 +56,7 @@ def favicon():
 def api_meta():
     return jsonify({
         "statuses": db.STATUSES,
+        "not_fit_reasons": list(db.NOT_FIT_REASONS.items()),
         "status_counts": db.status_counts(),
         "date_posted_options": jsearch.DATE_POSTED_OPTIONS,
         "employment_types": jsearch.EMPLOYMENT_TYPES,

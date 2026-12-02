@@ -292,7 +292,7 @@ class PayAndFlagTests(FreshDbTest):
         self.client.patch(f"/api/jobs/{a}", json={"status": "interested"})
         self.assertIsNone(db.get_job(a)["applied_at"])
 
-        self.client.patch(f"/api/jobs/{b}", json={"status": "not_a_fit"})
+        self.client.patch(f"/api/jobs/{b}", json={"status": "not_a_fit", "not_fit_reason": "location"})
         shown = [j["id"] for j in self.client.get("/api/jobs?hide_not_fit=1").get_json()]
         self.assertNotIn(b, shown)
         self.assertEqual(len(shown), 2)
@@ -1077,6 +1077,57 @@ class EditJobDetailsTests(FreshDbTest):
         self.patch(resume_submitted="2026-10-01", status="interested")
         self.patch(status="applied")
         self.assertEqual(db.get_job(self.jid)["resume_submitted"], "2026-10-01")
+
+    def test_copy_location_holds_200(self):   # KAN-42: was 100
+        self.assertEqual(self.patch(listing_copy_location="x" * 200).status_code, 200)
+        self.assertEqual(self.patch(listing_copy_location="x" * 201).status_code, 400)
+
+    def test_closing_date_is_optional_and_kept(self):   # KAN-41
+        j = self.patch(closes_at="2026-12-05").get_json()
+        self.assertEqual(j["closes_at"], "2026-12-05")
+        self.assertIn("closes_at", json.loads(j["edited_fields"]))
+        db.save_results([{**self.SITE, "job_closes_at": "2027-01-31"}])   # the site's date doesn't replace hers
+        self.assertEqual(db.get_job(self.jid)["closes_at"], "2026-12-05")
+        self.assertEqual(self.patch(closes_at="Friday").status_code, 400)
+        self.assertIsNone(self.patch(closes_at="").get_json()["closes_at"])
+
+    def test_placeholder_closing_dates_are_ignored(self):
+        db.save_results([{**self.SITE, "job_id": "wd:2", "job_title": "Other", "job_closes_at": "null"}])
+        self.assertIsNone(db.get_job(db.find_job_id("wd:2"))["closes_at"])
+
+
+class NotFitReasonTests(FreshDbTest):
+    """KAN-40: marking a job Not a fit needs a reason; old Not a fit jobs can get one later."""
+
+    def setUp(self):
+        super().setUp()
+        db.save_results([{"job_id": "a", "job_title": "BA", "employer_name": "Acme"}])
+        self.jid = db.list_jobs()[0]["id"]
+
+    def patch(self, **body):
+        return self.client.patch(f"/api/jobs/{self.jid}", json=body)
+
+    def test_reason_required_and_cleared_on_leaving(self):
+        self.assertEqual(self.patch(status="not_a_fit").status_code, 400)
+        self.assertEqual(db.get_job(self.jid)["status"], "new")
+        self.assertEqual(self.patch(status="not_a_fit", not_fit_reason="maybe").status_code, 400)
+        j = self.patch(status="not_a_fit", not_fit_reason="clearance").get_json()
+        self.assertEqual((j["status"], j["not_fit_reason"]), ("not_a_fit", "clearance"))
+        self.assertEqual(db.list_jobs()[0]["not_fit_reason"], "clearance")
+        self.assertEqual(self.patch(notes="hmm").status_code, 200)   # other edits don't need it again
+        self.assertEqual(self.patch(not_fit_reason="location").get_json()["not_fit_reason"], "location")
+        j = self.patch(status="interested").get_json()
+        self.assertIsNone(j["not_fit_reason"])
+        self.assertEqual(self.patch(not_fit_reason="location").status_code, 400)   # only on Not a fit jobs
+
+    def test_old_not_a_fit_job_gets_a_reason(self):
+        with db.connect() as conn:   # marked before reasons existed
+            conn.execute("UPDATE jobs SET status = 'not_a_fit' WHERE id = ?", (self.jid,))
+        self.assertIsNone(db.list_jobs()[0]["not_fit_reason"])
+        self.assertEqual(self.patch(not_fit_reason="no_interest").get_json()["not_fit_reason"], "no_interest")
+        reasons = dict(self.client.get("/api/meta").get_json()["not_fit_reasons"])
+        self.assertEqual(reasons["no_longer_available"], "Job no longer available")
+        self.assertEqual(len(reasons), 5)
 
 
 class ReloadJobTests(FreshDbTest):
