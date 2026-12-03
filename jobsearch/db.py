@@ -114,6 +114,9 @@ CREATE TABLE IF NOT EXISTS jobs (
     interviewed     INTEGER,
     listing_copy_location TEXT,
     not_fit_reason  TEXT,
+    not_fit_notes   TEXT,
+    application_notes TEXT,
+    interview_notes TEXT,
     previous_link   TEXT,
     link_changed_at TEXT,
     description_mismatch INTEGER NOT NULL DEFAULT 0,
@@ -190,6 +193,8 @@ APPLICATION_FIELDS = {
     "response_date": ("date", None),
     "interviewed": ("bool", None),
     "listing_copy_location": ("text", 200),
+    "application_notes": ("text", None),
+    "interview_notes": ("text", None),
 }
 # Listing details she can correct. Once edited, a re-check or search won't overwrite them:
 # edit name -> the columns the listing would otherwise refresh.
@@ -208,7 +213,8 @@ LOCKED_COLUMNS = {**LISTING_EDITS, "apply_link": ("apply_link",)}
 MAX_DESCRIPTION = 50000
 # Shorter than this counts as "no description" (too little for skills or match scoring to read).
 MIN_DESCRIPTION = 200
-EDITABLE_JOB_FIELDS = ("status", "notes", "interest_level", "not_fit_reason", *APPLICATION_FIELDS)
+EDITABLE_JOB_FIELDS = ("status", "notes", "interest_level", "not_fit_reason", "not_fit_notes", *APPLICATION_FIELDS)
+NOT_FIT_NOTES_MAX = 500
 # Why a job is Not a fit (KAN-40): key -> label. Required when she marks a job Not a fit.
 NOT_FIT_REASONS = {
     "location": "Location is an issue",
@@ -278,7 +284,8 @@ def _migrate(conn):
                  ("response_date", "TEXT"), ("interviewed", "INTEGER"), ("listing_copy_location", "TEXT"),
                  ("edited_fields", "TEXT"), ("skills_read_hash", "TEXT"), ("not_fit_reason", "TEXT"),
                  ("previous_link", "TEXT"), ("link_changed_at", "TEXT"),
-                 ("description_mismatch", "INTEGER NOT NULL DEFAULT 0")),
+                 ("description_mismatch", "INTEGER NOT NULL DEFAULT 0"), ("not_fit_notes", "TEXT"),
+                 ("application_notes", "TEXT"), ("interview_notes", "TEXT")),
     }
     for table, columns in added.items():
         cols = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
@@ -875,7 +882,7 @@ def list_jobs(status=None, search_id=None, company_id=None, text=None, remote_on
     sql = ["SELECT j.id, j.company_id, j.title, j.company, j.location, j.is_remote, j.employment_type,",
            "j.posted_at, j.salary_min, j.salary_max, j.salary_period, j.salary_text,",
            "j.req_number, j.closes_at, j.applied_at, j.work_mode, j.work_mode_source, j.interest_level,",
-           "j.added_by_hand, j.found_where, j.not_fit_reason,",
+           "j.added_by_hand, j.found_where, j.not_fit_reason, j.not_fit_notes,",
            "j.apply_link, j.publisher, j.status, j.notes, j.first_seen_at, j.last_seen_at,",
            f"length(COALESCE(j.description, '')) >= {MIN_DESCRIPTION} AS has_description",
            "FROM jobs j"]
@@ -1302,8 +1309,8 @@ def update_job(job_id, fields):
 
 
 def _check_not_fit_reason(conn, job_id, updates):
-    """Marking a job Not a fit needs a reason (KAN-40); a reason only goes on a Not a fit job,
-    and leaving Not a fit clears it."""
+    """Marking a job Not a fit needs a reason (KAN-40); a reason, and her optional notes on it
+    (KAN-45), only go on a Not a fit job, and leaving Not a fit clears them."""
     row = conn.execute("SELECT status FROM jobs WHERE id = ?", (job_id,)).fetchone()
     current = row["status"] if row else None
     status = updates.get("status", current)
@@ -1316,8 +1323,13 @@ def _check_not_fit_reason(conn, job_id, updates):
         updates["not_fit_reason"] = reason
     elif status == "not_a_fit" and current != "not_a_fit":
         raise ValueError("Pick why this job is not a fit")
+    if "not_fit_notes" in updates:
+        if status != "not_a_fit":
+            raise ValueError("Only a Not a fit job has Not a fit notes")
+        updates["not_fit_notes"] = _clean_value("Not a fit notes", "text", NOT_FIT_NOTES_MAX, updates["not_fit_notes"])
     if status != "not_a_fit":
         updates["not_fit_reason"] = None
+        updates["not_fit_notes"] = None
 
 
 def status_counts():

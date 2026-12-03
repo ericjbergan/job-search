@@ -514,3 +514,16 @@ button.not-fit-option.on { border-color: #1f3a5f; font-weight: 600; }
 .link-box label { display: block; margin: 8px 0; }
 .link-box input { width: 100%; }
 .link-buttons { display: flex; gap: 8px; margin-top: 10px; }
+
+/* Job details layout (KAN-47/48) and Not a fit notes (KAN-45). */
+.desc-section { border: 1px solid #e3e6ea; border-radius: 6px; padding: 10px 12px; margin: 0 0 12px; background: #fafbfc; }
+.desc-section h4 { margin: 0 0 8px; font-size: 13px; color: #1f3a5f; text-transform: uppercase; letter-spacing: 0.03em; }
+.desc-section .description, .desc-section .desc-missing { margin-bottom: 0; background: #fff; }
+.not-specified { color: #888; font-style: italic; }
+.not-fit-box label, .applied-box label { display: block; }
+.not-fit-box textarea { width: 100%; resize: vertical; }
+.char-count { font-size: 11px; color: #888; text-align: right; }
+.not-fit-reason .has-notes { margin-left: 3px; }
+.applied-box { max-width: 720px; }
+.applied-box .edit-grid { margin: 8px 0; }
+.applied-box textarea, .applied-box input:not([type=checkbox]) { width: 100%; }

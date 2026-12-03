@@ -8,8 +8,18 @@ A small Flask app for running job searches on demand and tracking the results in
 - **Benefits:** each job shows the benefits its posting mentions (401(k) match, PTO days, pension, bonus, tuition, parental leave...). A **Benefits** panel — from any job, even if its company isn't saved, or from the company list — holds Retirement / Sick & PTO / Commute / Bonus scores on the spreadsheet's 1-4 scales plus notes. **Look up benefits** (needs `OPENAI_API_KEY`) follows "benefits" links from the listing and careers site and has ChatGPT pull out facts, keeping each one's quote and source; quotes are checked against the page. When no page can be found it uses ChatGPT web search instead (marked "verify"). Suggested scores never overwrite the ones you've entered.
 - **Tracking:** every job gets a status (new, interested, applied, interviewing, offer, rejected, not a fit) and notes. Re-running a search never overwrites them.
   Marking a job **Not a fit** asks why (location, clearance, no interest, qualifications, no longer available);
-  Cancel leaves the status as it was. The reason shows as a tag on the card, and clicking it changes the reason, or adds
-  one to jobs marked before reasons existed. The Not a fit tab shows how many jobs have each reason.
+  Cancel leaves the status as it was. She can add optional **Not a fit Notes** (up to 500 characters) under the
+  reasons, then Save. The reason shows as a tag on the card (hover for the notes; ✎ means it has some), and clicking
+  it changes the reason or notes, or adds a reason to jobs marked before reasons existed. The Not a fit tab shows how
+  many jobs have each reason.
+- **An open job** shows, in order: the posting's benefits, the status and listing buttons, **Job Posting Details**
+  (Reference Number, Date Posted, Closing Date and Pay always, "not specified" when blank, plus Notes),
+  **Description**, **Job Application Details**, then **Ranking**. On the card, the Applied button shows the date
+  ("✓ Applied Nov 20"), and a status badge shows only for Interviewing, Offer and Rejected.
+- **Job Application Details** (Resume Submitted, Response, Cover letter, Interview, Resume Update page, copy location,
+  Chances, Application Notes, Interview Notes) show on Applied, Interviewing and Offer jobs, and on Rejected or Not a
+  fit jobs that have any. Marking a job Applied opens them to fill in (all optional; Save or Skip). Moving a job back
+  to New or Interested asks whether to keep them: Yes keeps them hidden until it's Applied again, No clears them.
 - **Closing soon:** New and Interested jobs closing between today and 3 days from now are highlighted pink. The closing
   date comes from the listing when it gives one; she can also set or change it under the job's details (Edit), and a
   date she set isn't replaced by the listing's.

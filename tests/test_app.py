@@ -1130,6 +1130,55 @@ class NotFitReasonTests(FreshDbTest):
         self.assertEqual(len(reasons), 5)
 
 
+class NotFitNotesTests(FreshDbTest):
+    """KAN-45: optional notes with the Not a fit reason, up to 500 characters."""
+
+    def setUp(self):
+        super().setUp()
+        db.save_results([{"job_id": "a", "job_title": "BA", "employer_name": "Acme"}])
+        self.jid = db.list_jobs()[0]["id"]
+
+    def patch(self, **body):
+        return self.client.patch(f"/api/jobs/{self.jid}", json=body)
+
+    def test_notes_saved_limited_and_cleared(self):
+        j = self.patch(status="not_a_fit", not_fit_reason="location", not_fit_notes="  2 hours each way ").get_json()
+        self.assertEqual(j["not_fit_notes"], "2 hours each way")
+        self.assertEqual(db.list_jobs()[0]["not_fit_notes"], "2 hours each way")   # the card's tag shows it
+        self.assertEqual(self.patch(not_fit_notes="x" * 501).status_code, 400)
+        self.assertEqual(self.patch(not_fit_notes="x" * 500).status_code, 200)
+        self.assertIsNone(self.patch(not_fit_notes="").get_json()["not_fit_notes"])   # notes are optional
+        self.patch(not_fit_notes="keep?")
+        self.assertIsNone(self.patch(status="interested").get_json()["not_fit_notes"])
+        self.assertEqual(self.patch(not_fit_notes="hi").status_code, 400)   # only on Not a fit jobs
+
+
+class ApplicationDetailsTests(FreshDbTest):
+    """KAN-48: Application Notes and Interview Notes, and clearing the details when she says No."""
+
+    def setUp(self):
+        super().setUp()
+        db.save_results([{"job_id": "a", "job_title": "BA", "employer_name": "Acme"}])
+        self.jid = db.list_jobs()[0]["id"]
+
+    def patch(self, **body):
+        return self.client.patch(f"/api/jobs/{self.jid}", json=body)
+
+    def test_new_notes_fields_and_clearing(self):
+        self.patch(status="applied")
+        long_text = "Talked to the recruiter. " * 200   # no length limit, like Notes
+        j = self.patch(application_notes=long_text, interview_notes="Panel of 3", cover_letter=True).get_json()
+        self.assertEqual((j["application_notes"], j["interview_notes"], j["cover_letter"]), (long_text.strip(), "Panel of 3", 1))
+        self.assertTrue(j["resume_submitted"])
+        fields = ["resume_submitted", "response_date", "cover_letter", "interviewed", "resume_link",
+                  "listing_copy_location", "callback_chances", "application_notes", "interview_notes"]
+        j = self.patch(status="interested", **{f: None for f in fields}).get_json()
+        self.assertEqual([j[f] for f in fields], [None] * len(fields))
+        # Keeping them (Yes) is just the status change.
+        self.patch(status="applied", interview_notes="kept")
+        self.assertEqual(self.patch(status="new").get_json()["interview_notes"], "kept")
+
+
 class ReloadJobTests(FreshDbTest):
     def test_reload_fills_missing_and_keeps_edits(self):
         db.save_results([{"job_id": "avature:x:1", "job_title": "Business Analyst", "employer_name": "Deloitte",

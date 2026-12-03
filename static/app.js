@@ -188,47 +188,65 @@ async function setInterest(event, jobId, level, current) {
 // One-click flags on the job card (Interested / Applied / Not a fit). Clicking the active one clears it back to "new".
 async function toggleFlag(event, jobId, status, current) {
     event.stopPropagation();
-    if (status === 'not_a_fit' && current !== status) return markNotFit(jobId);
-    await updateJob(jobId, { status: current === status ? 'new' : status });
+    await setStatus(jobId, current === status ? 'new' : status, current);
 }
 
-// --- why a job is Not a fit (KAN-40) ----------------------------------------------------------
-// Marking a job Not a fit asks for a reason (required; Cancel leaves the status as it was).
-// Jobs marked before this have none: their "No reason" tag adds one, and any reason tag changes it.
+// The status menu in a job's details; when the change is cancelled the menu goes back.
+async function changeStatus(jobId, select, current) {
+    if (!await setStatus(jobId, select.value, current)) select.value = current;
+}
 
-async function markNotFit(jobId) {
-    const reason = await askNotFitReason(jobId, null);
-    if (!reason) return false;
-    await updateJob(jobId, { status: 'not_a_fit', not_fit_reason: reason });
+// Every status change goes through here. Not a fit asks why (KAN-40/45). Leaving the statuses that show
+// Job Application Details for New or Interested asks whether to keep them (KAN-48), and marking a job
+// Applied then asks for them. Resolves to false when she cancels.
+async function setStatus(jobId, status, current) {
+    if (status === current) return true;
+    if (status === 'not_a_fit') return markNotFit(jobId);
+    const body = { status };
+    if (['new', 'interested'].includes(status) && !['new', 'interested'].includes(current)) {
+        const job = await api(`/api/jobs/${jobId}`);
+        if (hasApplicationDetails(job)) {
+            const keep = await askKeepApplicationDetails(job, status);
+            if (keep === null) return false;
+            if (!keep) APPLICATION_FIELDS.forEach(f => { body[f] = null; });
+        }
+    }
+    if (!await updateJob(jobId, body)) return false;
+    if (status === 'applied') {
+        const job = await api(`/api/jobs/${jobId}`);
+        const values = await askApplicationDetails(job);
+        if (values) await saveApplicationValues(jobId, values, 'Application details saved.');
+    }
     return true;
 }
 
-async function changeNotFitReason(event, jobId, current) {
+// --- why a job is Not a fit (KAN-40, notes KAN-45) ------------------------------------------------
+// Marking a job Not a fit asks for a reason (required) and optional notes; Cancel leaves the status as it was.
+// Jobs marked before this have none: their "No reason" tag adds one, and any reason tag changes it.
+
+const NOT_FIT_NOTES_MAX = 500;  // same as the server
+
+async function markNotFit(jobId) {
+    const answer = await askNotFitReason(jobId, null, '');
+    if (!answer) return false;
+    return updateJob(jobId, { status: 'not_a_fit', not_fit_reason: answer.reason, not_fit_notes: answer.notes });
+}
+
+async function changeNotFitReason(event, jobId) {
     event.stopPropagation();
-    const reason = await askNotFitReason(jobId, current || null);
-    if (reason && reason !== current) await updateJob(jobId, { not_fit_reason: reason });
-}
-
-// The status menu in a job's details: Not a fit asks why first; Cancel puts the menu back.
-async function changeStatus(jobId, select, current) {
-    if (select.value === 'not_a_fit' && current !== 'not_a_fit') {
-        if (!await markNotFit(jobId)) select.value = current;
-        return;
-    }
-    await updateJob(jobId, { status: select.value });
-}
-
-// Resolves to the reason key she picked, or null if she cancelled.
-function askNotFitReason(jobId, current) {
     const job = (state.listedJobs || []).find(j => j.id === jobId) || {};
-    let modal = document.getElementById('notFitModal');
-    if (!modal) {
-        modal = document.createElement('div');
-        modal.id = 'notFitModal';
-        modal.className = 'rank-modal hidden';
-        document.body.appendChild(modal);
+    const answer = await askNotFitReason(jobId, job.not_fit_reason || null, job.not_fit_notes || '');
+    if (answer && (answer.reason !== job.not_fit_reason || answer.notes !== (job.not_fit_notes || ''))) {
+        await updateJob(jobId, { not_fit_reason: answer.reason, not_fit_notes: answer.notes });
     }
+}
+
+// Resolves to {reason, notes} once she picks a reason and clicks Save, or null if she cancelled.
+function askNotFitReason(jobId, current, notes) {
+    const job = (state.listedJobs || []).find(j => j.id === jobId) || {};
+    const modal = modalBox('notFitModal');
     return new Promise(resolve => {
+        let picked = state.notFitReasons[current] ? current : null;
         const onKey = e => { if (e.key === 'Escape') done(null); };
         const done = value => { modal.classList.add('hidden'); document.removeEventListener('keydown', onKey); resolve(value); };
         document.addEventListener('keydown', onKey);
@@ -237,23 +255,215 @@ function askNotFitReason(jobId, current) {
             <div class="rank-modal-head"><h3>Why is this job not a fit?</h3></div>
             <div class="rank-modal-job">${esc(job.title || '')}${job.company ? ' · ' + esc(job.company) : ''}</div>
             <div class="not-fit-options">
-                ${state.notFitReasonOrder.map(key => `<button type="button" class="not-fit-option ${key === current ? 'on' : ''}"
-                    data-reason="${esc(key)}">${esc(state.notFitReasons[key])}</button>`).join('')}
+                ${state.notFitReasonOrder.map(key => `<button type="button" class="not-fit-option ${key === picked ? 'on' : ''}"
+                    data-reason="${esc(key)}" aria-pressed="${key === picked}">${esc(state.notFitReasons[key])}</button>`).join('')}
             </div>
-            <button type="button" class="small secondary not-fit-cancel">Cancel</button>
+            <label>Not a fit Notes <span class="hint-inline">(optional)</span>
+                <textarea id="notFitNotes" rows="3" maxlength="${NOT_FIT_NOTES_MAX}">${esc(notes || '')}</textarea>
+            </label>
+            <div class="char-count" id="notFitCount"></div>
+            <div class="link-buttons">
+                <button type="button" class="small not-fit-save">Save</button>
+                <button type="button" class="small secondary not-fit-cancel">Cancel</button>
+            </div>
         </div>`;
-        modal.querySelectorAll('.not-fit-option').forEach(b => { b.onclick = () => done(b.dataset.reason); });
+        const save = modal.querySelector('.not-fit-save');
+        const text = modal.querySelector('#notFitNotes');
+        const count = () => { modal.querySelector('#notFitCount').textContent = `${text.value.length} / ${NOT_FIT_NOTES_MAX}`; };
+        const refresh = () => {
+            save.disabled = !picked;
+            save.title = picked ? '' : 'Pick a reason first';
+            modal.querySelectorAll('.not-fit-option').forEach(b => {
+                b.classList.toggle('on', b.dataset.reason === picked);
+                b.setAttribute('aria-pressed', b.dataset.reason === picked);
+            });
+        };
+        modal.querySelectorAll('.not-fit-option').forEach(b => { b.onclick = () => { picked = b.dataset.reason; refresh(); }; });
+        text.oninput = count;
+        save.onclick = () => { if (picked) done({ reason: picked, notes: text.value.trim() }); };
         modal.querySelector('.not-fit-cancel').onclick = () => done(null);
+        refresh();
+        count();
         modal.classList.remove('hidden');
-        modal.querySelector('.not-fit-option').focus();
+        (modal.querySelector('.not-fit-option.on') || modal.querySelector('.not-fit-option')).focus();
     });
 }
 
 function notFitTag(job) {
     const label = state.notFitReasons[job.not_fit_reason];
-    return `<button type="button" class="badge not-fit-reason ${label ? '' : 'missing'}"
-        title="${label ? 'Change why this job is not a fit' : 'Add why this job is not a fit'}"
-        onclick="changeNotFitReason(event, ${job.id}, '${esc(job.not_fit_reason || '')}')">${label ? 'Why: ' + esc(label) : 'No reason – add one'}</button> `;
+    const tip = label ? (job.not_fit_notes ? `Notes: ${job.not_fit_notes}\n\nClick to change the reason or notes`
+                                           : 'Click to change the reason or add notes')
+                      : 'Add why this job is not a fit';
+    return `<button type="button" class="badge not-fit-reason ${label ? '' : 'missing'}" title="${esc(tip)}"
+        onclick="changeNotFitReason(event, ${job.id})">${label ? 'Why: ' + esc(label) : 'No reason – add one'}${
+        label && job.not_fit_notes ? ' <span class="has-notes" aria-label="has notes">✎</span>' : ''}</button> `;
+}
+
+// A popup reused by the windows below (created once, hidden between uses).
+function modalBox(id) {
+    let modal = document.getElementById(id);
+    if (!modal) {
+        modal = document.createElement('div');
+        modal.id = id;
+        modal.className = 'rank-modal hidden';
+        document.body.appendChild(modal);
+    }
+    return modal;
+}
+
+// --- Job Application Details (KAN-48) ---------------------------------------------------------------
+// Shown on Applied, Interviewing and Offer jobs, and on Rejected / Not a fit jobs that have any filled in.
+// Marking a job Applied asks for them (all optional; Skip saves nothing more).
+
+const APPLICATION_FIELDS = ['resume_submitted', 'response_date', 'cover_letter', 'interviewed', 'resume_link',
+                            'listing_copy_location', 'callback_chances', 'application_notes', 'interview_notes'];
+const APPLICATION_CHECKS = ['cover_letter', 'interviewed'];
+
+function hasApplicationDetails(job) {
+    return APPLICATION_FIELDS.some(f => job[f] !== null && job[f] !== undefined && job[f] !== '');
+}
+
+function showsApplicationDetails(job) {
+    return ['applied', 'interviewing', 'offer'].includes(job.status)
+        || (['rejected', 'not_a_fit'].includes(job.status) && hasApplicationDetails(job));
+}
+
+// The inputs, for the Applied window (prefix "a") and the section's Edit form (prefix "e").
+function applicationInputsHtml(job, prefix) {
+    const id = job.id, v = k => esc(job[k] || ''), day = iso => esc((iso || '').slice(0, 10));
+    const f = name => `${prefix}-${name}-${id}`;
+    const link = safeUrl(job.resume_link);
+    return `<div class="edit-grid">
+        <label>Resume Submitted <input type="date" id="${f('resume_submitted')}" value="${day(job.resume_submitted)}"></label>
+        <label>Response to Resume <input type="date" id="${f('response_date')}" value="${day(job.response_date)}"></label>
+        <div class="checks">
+            <label class="check"><input type="checkbox" id="${f('cover_letter')}" ${job.cover_letter ? 'checked' : ''}> Cover letter included</label>
+            <label class="check"><input type="checkbox" id="${f('interviewed')}" ${job.interviewed ? 'checked' : ''}> Interview</label>
+        </div>
+        <label class="wide">Resume Update page
+            <span class="link-row"><input id="${f('resume_link')}" value="${v('resume_link')}" placeholder="https://…">
+            ${link ? `<a href="${link}" target="_blank" rel="noopener noreferrer">Open ↗</a>` : ''}</span></label>
+        <label class="wide">Job listing copy location <input id="${f('listing_copy_location')}" maxlength="200" value="${v('listing_copy_location')}"></label>
+        <label class="wide">Chances of a call back &amp; why <textarea id="${f('callback_chances')}" maxlength="500" rows="3">${v('callback_chances')}</textarea></label>
+        <label class="wide">Application Notes <textarea id="${f('application_notes')}" rows="3">${v('application_notes')}</textarea></label>
+        <label class="wide">Interview Notes <textarea id="${f('interview_notes')}" rows="3">${v('interview_notes')}</textarea></label>
+    </div>`;
+}
+
+function readApplicationInputs(jobId, prefix) {
+    const values = {};
+    APPLICATION_FIELDS.forEach(n => {
+        const el = document.getElementById(`${prefix}-${n}-${jobId}`);
+        values[n] = APPLICATION_CHECKS.includes(n) ? el.checked : el.value;
+    });
+    return values;
+}
+
+async function saveApplicationValues(jobId, values, message) {
+    try {
+        await api(`/api/jobs/${jobId}`, { method: 'PATCH', body: values });
+        await loadJobs();
+        if (document.getElementById(`detail-${jobId}`) && state.openJobId === jobId) await openJob(jobId, false);
+        showMessage(message);
+        return true;
+    } catch (e) {
+        showMessage(e.message, true);
+        return false;
+    }
+}
+
+async function saveApplicationDetails(jobId) {
+    await saveApplicationValues(jobId, readApplicationInputs(jobId, 'e'), 'Application details saved.');
+}
+
+// The window after marking a job Applied. Resolves to the values when she saves, or null for Skip.
+function askApplicationDetails(job) {
+    const modal = modalBox('appliedModal');
+    return new Promise(resolve => {
+        const onKey = e => { if (e.key === 'Escape') done(null); };
+        const done = value => { modal.classList.add('hidden'); document.removeEventListener('keydown', onKey); resolve(value); };
+        document.addEventListener('keydown', onKey);
+        modal.onclick = e => { if (e.target === modal) done(null); };
+        modal.innerHTML = `<div class="rank-modal-box applied-box" role="dialog" aria-label="Job Application Details">
+            <div class="rank-modal-head"><h3>Job Application Details</h3></div>
+            <div class="rank-modal-job">${esc(job.title || '')}${job.company ? ' · ' + esc(job.company) : ''}</div>
+            <div class="hint">Marked Applied. Fill in what you have now; everything is optional and can be changed later
+                under Job Application Details.</div>
+            ${applicationInputsHtml(job, 'a')}
+            <div class="link-buttons">
+                <button type="button" class="small applied-save">Save</button>
+                <button type="button" class="small secondary applied-skip">Skip</button>
+            </div>
+        </div>`;
+        modal.querySelector('.applied-save').onclick = () => done(readApplicationInputs(job.id, 'a'));
+        modal.querySelector('.applied-skip').onclick = () => done(null);
+        modal.classList.remove('hidden');
+        modal.querySelector('input').focus();
+    });
+}
+
+// Leaving Applied (or later) for New / Interested: keep the details (hidden until it's Applied again)?
+// Resolves to true (keep), false (clear) or null (cancel the status change).
+function askKeepApplicationDetails(job, status) {
+    const modal = modalBox('keepAppModal');
+    return new Promise(resolve => {
+        const onKey = e => { if (e.key === 'Escape') done(null); };
+        const done = value => { modal.classList.add('hidden'); document.removeEventListener('keydown', onKey); resolve(value); };
+        document.addEventListener('keydown', onKey);
+        modal.onclick = e => { if (e.target === modal) done(null); };
+        modal.innerHTML = `<div class="rank-modal-box link-box" role="dialog" aria-label="Keep the application details?">
+            <div class="rank-modal-head"><h3>Keep the application details?</h3></div>
+            <div class="rank-modal-job">${esc(job.title || '')}${job.company ? ' · ' + esc(job.company) : ''}</div>
+            <div class="hint">Moving this job to ${esc(STATUS_LABELS[status] || status)}. <b>Yes</b> keeps its Job Application
+                Details, hidden until you mark it Applied again. <b>No</b> clears them.</div>
+            <div class="link-buttons">
+                <button type="button" class="small keep-yes">Yes</button>
+                <button type="button" class="small keep-no">No</button>
+                <button type="button" class="small secondary keep-cancel">Cancel</button>
+            </div>
+        </div>`;
+        modal.querySelector('.keep-yes').onclick = () => done(true);
+        modal.querySelector('.keep-no').onclick = () => done(false);
+        modal.querySelector('.keep-cancel').onclick = () => done(null);
+        modal.classList.remove('hidden');
+        modal.querySelector('.keep-yes').focus();
+    });
+}
+
+function applicationHtml(job) {
+    if (!showsApplicationDetails(job)) return '';
+    const yesNo = val => (val === null || val === undefined || val === '') ? '' : (val ? 'Yes' : 'No');
+    const link = safeUrl(job.resume_link);
+    const items = [
+        ['Resume Submitted', esc(shortDate(job.resume_submitted) || '')],
+        ['Response to Resume', esc(shortDate(job.response_date) || '')],
+        ['Cover letter included', yesNo(job.cover_letter)],
+        ['Interview', yesNo(job.interviewed)],
+        ['Resume Update page', link ? `<a href="${link}" target="_blank" rel="noopener noreferrer">${esc(job.resume_link)}</a>` : esc(job.resume_link || ''), 'wide'],
+        ['Job listing copy location', esc(job.listing_copy_location || ''), 'wide'],
+        ['Chances of a call back & why', esc(job.callback_chances || ''), 'wide'],
+        ['Application Notes', esc(job.application_notes || ''), 'wide'],
+        ['Interview Notes', esc(job.interview_notes || ''), 'wide'],
+    ].filter(([, value]) => value);
+    return `
+        <div class="job-edit" id="app-${job.id}">
+            <div class="job-edit-head">
+                <h4>Job Application Details</h4>
+                <button class="small secondary edit-btn" onclick="setEditing('app-${job.id}', true)">Edit</button>
+            </div>
+            ${detailsList(items, 'Nothing filled in yet. Click Edit to add details.')}
+            <div class="edit-form">
+                ${applicationInputsHtml(job, 'e')}
+                <button class="small" onclick="saveApplicationDetails(${job.id})">Save details</button>
+                <button class="small secondary" onclick="openJob(${job.id}, false)">Cancel</button>
+            </div>
+        </div>`;
+}
+
+function detailsList(items, empty) {
+    if (!items.length) return `<div class="details-view empty-details">${esc(empty)}</div>`;
+    return `<dl class="details-view">${items.map(([label, value, cls]) =>
+        `<div class="${cls || ''}"><dt>${esc(label)}</dt><dd>${value}</dd></div>`).join('')}</dl>`;
 }
 
 // Above the list on the Not a fit tab: how many jobs for each reason.
@@ -981,11 +1191,12 @@ function renderJobSummary(job) {
                 ${job.found_where ? `<span class="badge found" title="Where you found this job">Found: ${esc(job.found_where)}</span> ` : ''}
                 ${job.has_description ? '' : '<span class="badge no-desc" title="No job description saved yet">No description</span> '}
                 ${job.missing_benefits && job.missing_benefits.length ? `<span class="badge no-desc" title="Add them with the company's Benefits button">${job.missing_benefits.length === 4 ? 'No benefits' : 'No ' + esc(job.missing_benefits.join(', '))} rating${job.missing_benefits.length === 1 ? '' : 's'}</span> ` : ''}
-                <span class="badge status-badge ${esc(job.status)}">${esc(STATUS_LABELS[job.status] || job.status)}${applied && job.applied_at ? ' ' + esc(shortDate(job.applied_at)) : ''}${job.interest_level && (interested || applied) ? ' · ' + esc(INTEREST_LABELS[job.interest_level]) : ''}</span>
+                ${['interviewing', 'offer', 'rejected'].includes(job.status)
+                    ? `<span class="badge status-badge ${esc(job.status)}">${esc(STATUS_LABELS[job.status] || job.status)}</span>` : ''}
                 ${notFit ? notFitTag(job) : ''}
                 <div class="flag-buttons">
                     <button class="flag ${interested ? 'on interested' : ''}" onclick="toggleFlag(event, ${job.id}, 'interested', '${esc(job.status)}')">★ Interested</button>
-                    <button class="flag ${applied ? 'on applied' : ''}" onclick="toggleFlag(event, ${job.id}, 'applied', '${esc(job.status)}')">✓ Applied</button>
+                    <button class="flag ${applied ? 'on applied' : ''}" onclick="toggleFlag(event, ${job.id}, 'applied', '${esc(job.status)}')">✓ Applied${applied && job.applied_at ? ' ' + esc(shortDate(job.applied_at).replace(`, ${new Date().getFullYear()}`, '')) : ''}</button>
                     <button class="flag ${notFit ? 'on not-fit' : ''}" onclick="toggleFlag(event, ${job.id}, 'not_a_fit', '${esc(job.status)}')">✕ Not a fit</button>
                     ${job.company && !job.saved_company_id ? `<button class="flag save-co-btn" title="Add ${esc(job.company)} to your saved companies" onclick="saveJobCompany(event, ${job.id})">+ Save company</button>` : ''}
                 </div>
@@ -1021,7 +1232,9 @@ async function openJob(jobId, closeOthers) {
     detail.innerHTML = '<div class="empty">Loading...</div>';
     const job = await api(`/api/jobs/${jobId}`);
     const apply = safeUrl(job.apply_link);
+    // Order (KAN-47/48): benefits, status and buttons, Job Posting Details, Description, Job Application Details, Ranking.
     detail.innerHTML = `
+        ${jobBenefitsHtml(job)}
         <div class="detail-controls">
             <label>Status
                 <select onchange="changeStatus(${job.id}, this, '${esc(job.status)}')">
@@ -1035,10 +1248,10 @@ async function openJob(jobId, closeOthers) {
                 : 'Add the web address of this job’s listing'}">${job.apply_link ? 'Change listing link' : 'Add listing link'}</button>
             <button class="small secondary" onclick="openTailor(${job.id})" title="Suggest resume changes for this job (within her real experience)">Tailor resume</button>
         </div>
-        ${isRanked(job) ? `<div class="match-box" id="match-${job.id}"><div class="hint">Loading ranking…</div></div>` : ''}
         ${jobEditHtml(job)}
-        ${jobBenefitsHtml(job)}
-        ${descriptionHtml(job)}
+        <div class="desc-section"><h4>Description</h4>${descriptionHtml(job)}</div>
+        ${applicationHtml(job)}
+        ${isRanked(job) ? `<div class="match-box" id="match-${job.id}"><div class="hint">Loading ranking…</div></div>` : ''}
         <div class="detail-meta">
             ${job.req_number ? `Req # ${esc(job.req_number)} · ` : ''}
             ${job.posted_at ? `Posted ${esc(shortDate(job.posted_at))} · ` : ''}
@@ -1130,13 +1343,7 @@ async function saveListingDescription(jobId, button) {
 
 // The window for a new link. Resolves to {url, replace} or null when she cancels.
 function askListingLink(job) {
-    let modal = document.getElementById('linkModal');
-    if (!modal) {
-        modal = document.createElement('div');
-        modal.id = 'linkModal';
-        modal.className = 'rank-modal hidden';
-        document.body.appendChild(modal);
-    }
+    const modal = modalBox('linkModal');
     const adding = !job.apply_link;
     const askDescription = !adding && hasDescription(job);
     const title = adding ? 'Add listing link' : 'Change listing link';
@@ -1312,14 +1519,16 @@ async function fillMissingDescriptions(button) {
 async function updateJob(jobId, fields) {
     try {
         await api(`/api/jobs/${jobId}`, { method: 'PATCH', body: fields });
-        if ('status' in fields || 'interest_level' in fields || 'not_fit_reason' in fields) {
+        if ('status' in fields || 'interest_level' in fields || 'not_fit_reason' in fields || 'not_fit_notes' in fields) {
             await loadMeta();
             await loadJobs();
         } else {
             showMessage('Notes saved.');
         }
+        return true;
     } catch (e) {
         showMessage(e.message, true);
+        return false;
     }
 }
 
@@ -1748,8 +1957,6 @@ async function saveJobCompany(event, jobId) {
 // Listing details (filled in from the site, editable) and her own application fields.
 // Listing fields are sent only when changed, so ones she hasn't touched keep updating from the site.
 const LISTING_FIELDS = ['req_number', 'pay', 'work_mode', 'location', 'posted_at', 'closes_at', 'description'];
-const OWN_TEXT_FIELDS = ['resume_submitted', 'response_date', 'resume_link', 'listing_copy_location', 'callback_chances', 'notes'];
-const OWN_CHECK_FIELDS = ['cover_letter', 'interviewed'];
 
 function jobEditHtml(job) {
     const id = job.id, v = k => esc(job[k] || '');
@@ -1765,8 +1972,8 @@ function jobEditHtml(job) {
     return `
         <div class="job-edit" data-initial="${esc(JSON.stringify(initial))}" id="edit-${id}">
             <div class="job-edit-head">
-                <h4>Job details</h4>
-                <button class="small secondary edit-btn" onclick="setJobEditing(${id}, true)">Edit</button>
+                <h4>Job Posting Details</h4>
+                <button class="small secondary edit-btn" onclick="setEditing('edit-${id}', true)">Edit</button>
             </div>
             ${jobDetailsView(job, payNow)}
             <div class="edit-form">
@@ -1780,18 +1987,7 @@ function jobEditHtml(job) {
                         `<option value="${val}" ${(job.work_mode || '') === val ? 'selected' : ''}>${label}</option>`).join('')}
                 </select>`)}
                 ${field('location', 'Location', `<input id="e-location-${id}" maxlength="200" value="${v('location')}">`)}
-                <label>Resume Submitted <input type="date" id="e-resume_submitted-${id}" value="${day(job.resume_submitted)}"></label>
-                <label>Response to Resume <input type="date" id="e-response_date-${id}" value="${day(job.response_date)}"></label>
-                <div class="checks">
-                    <label class="check"><input type="checkbox" id="e-cover_letter-${id}" ${job.cover_letter ? 'checked' : ''}> Cover letter included</label>
-                    <label class="check"><input type="checkbox" id="e-interviewed-${id}" ${job.interviewed ? 'checked' : ''}> Interview</label>
-                </div>
-                <label class="wide">Resume Update page
-                    <span class="link-row"><input id="e-resume_link-${id}" value="${v('resume_link')}" placeholder="https://…">
-                    ${safeUrl(job.resume_link) ? `<a href="${safeUrl(job.resume_link)}" target="_blank" rel="noopener noreferrer">Open ↗</a>` : ''}</span></label>
-                <label class="wide">Job listing copy location <input id="e-listing_copy_location-${id}" maxlength="200" value="${v('listing_copy_location')}"></label>
-                ${field('description', 'Job description', `<textarea id="e-description-${id}" class="desc-edit" rows="8">${v('description')}</textarea>`).replace('<label>', '<label class="wide">')}
-                <label class="wide">Chances of a call back &amp; why <textarea id="e-callback_chances-${id}" maxlength="500" rows="4">${v('callback_chances')}</textarea></label>
+                ${field('description', 'Description', `<textarea id="e-description-${id}" class="desc-edit" rows="8">${v('description')}</textarea>`).replace('<label>', '<label class="wide">')}
                 <label class="wide">Notes <textarea id="e-notes-${id}">${v('notes')}</textarea></label>
             </div>
             <button class="small" onclick="saveJobDetails(${id})">Save details</button>
@@ -1800,42 +1996,33 @@ function jobEditHtml(job) {
         </div>`;
 }
 
-// Read-only view of the details: only the ones that have something in them.
+// Read-only view: Reference Number, Date Posted, Closing Date and Pay always (KAN-47), the rest when filled in.
 function jobDetailsView(job, payNow) {
-    const yesNo = val => (val === null || val === undefined || val === '') ? '' : (val ? 'Yes' : 'No');
+    const none = '<span class="not-specified">not specified</span>';
     const modes = { remote: 'Remote', hybrid: 'Hybrid', onsite: 'On-site' };
-    const link = safeUrl(job.resume_link);
+    const notFitLabel = job.status === 'not_a_fit' ? state.notFitReasons[job.not_fit_reason] : '';
     const items = [
-        ['Reference Number', esc(job.req_number || '')],
-        ['Date Posted', esc(shortDate(job.posted_at) || '')],
-        ['Closing Date', closingDays(job.closes_at) === null ? '' : esc(shortDate(job.closes_at))],
-        ['Pay', esc(payNow || '')],
+        ['Reference Number', esc(job.req_number || '') || none],
+        ['Date Posted', esc(shortDate(job.posted_at) || '') || none],
+        ['Closing Date', closingDays(job.closes_at) === null ? none : esc(shortDate(job.closes_at))],
+        ['Pay', esc(payNow || '') || none],
         ['Work Style', esc(modes[job.work_mode] || '')],
         ['Location', esc(job.location || '')],
-        ['Resume Submitted', esc(shortDate(job.resume_submitted) || '')],
-        ['Response to Resume', esc(shortDate(job.response_date) || '')],
-        ['Cover letter included', yesNo(job.cover_letter)],
-        ['Interview', yesNo(job.interviewed)],
-        ['Resume Update page', link ? `<a href="${link}" target="_blank" rel="noopener noreferrer">${esc(job.resume_link)}</a>` : esc(job.resume_link || ''), 'wide'],
-        ['Job listing copy location', esc(job.listing_copy_location || ''), 'wide'],
-        ['Chances of a call back & why', esc(job.callback_chances || ''), 'wide'],
+        ['Why not a fit', esc(notFitLabel || '')],
+        ['Not a fit Notes', notFitLabel ? esc(job.not_fit_notes || '') : '', 'wide'],
         ['Notes', esc(job.notes || ''), 'wide'],
     ].filter(([, value]) => value);
-    if (!items.length) return '<div class="details-view empty-details">Nothing filled in yet. Click Edit to add details.</div>';
-    return `<dl class="details-view">${items.map(([label, value, cls]) =>
-        `<div class="${cls || ''}"><dt>${esc(label)}</dt><dd>${value}</dd></div>`).join('')}</dl>`;
+    return detailsList(items, '');
 }
 
-function setJobEditing(jobId, editing) {
-    document.getElementById(`edit-${jobId}`).classList.toggle('editing', editing);
+function setEditing(elementId, editing) {
+    document.getElementById(elementId).classList.toggle('editing', editing);
 }
 
 async function saveJobDetails(jobId) {
     const el = name => document.getElementById(`e-${name}-${jobId}`);
     const initial = JSON.parse(document.getElementById(`edit-${jobId}`).dataset.initial);
-    const body = {};
-    OWN_TEXT_FIELDS.forEach(n => { body[n] = el(n).value; });
-    OWN_CHECK_FIELDS.forEach(n => { body[n] = el(n).checked; });
+    const body = { notes: el('notes').value };
     // Only send listing fields she changed (spacing and line endings don't count as a change).
     const same = (a, b) => String(a).replace(/\s+/g, ' ').trim() === String(b).replace(/\s+/g, ' ').trim();
     LISTING_FIELDS.forEach(n => { if (!same(el(n).value, initial[n])) body[n] = el(n).value; });
