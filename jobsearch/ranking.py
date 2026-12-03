@@ -320,6 +320,17 @@ def _competition_rank(values):
     return {k: ordered.index(v) + 1 for k, v in values.items()}
 
 
+def _overall_key(v):
+    """What Overall ranks by, best = highest (KAN-46): the exact score (not the rounded one shown, which
+    tied often), then her tie-breakers in order: Interest rank, Salary rating, Qualify rank. A job with
+    no Interest / Qualify rank yet comes last on that step. Jobs equal on all of these share a rank."""
+    def rank_value(name):
+        r = v["parts"][name]["rank"]
+        return -r if r is not None else float("-inf")
+    return (round(v["overall_exact"], 9), rank_value("interest"), v["parts"]["salary"]["score"] or 0,
+            rank_value("qualify"))
+
+
 # --- putting it together ------------------------------------------------------------------
 
 def rank():
@@ -390,10 +401,12 @@ def rank():
             else:
                 value = _norm(name, p["score"])
             total += w * value
-        v["overall"] = round(100 * total / weight_sum)
-    overall = _competition_rank({k: v["overall"] for k, v in out.items()})
+        v["overall_exact"] = 100 * total / weight_sum
+        v["overall"] = round(v["overall_exact"])
+    overall = _competition_rank({k: _overall_key(v) for k, v in out.items()})
     for k, v in out.items():
         v["overall_rank"] = overall[k]
+        del v["overall_exact"]
     for v in out.values():
         for name, label, weight in criteria:
             v["parts"][name].update(label=label, weight=weight)

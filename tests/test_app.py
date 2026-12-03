@@ -1683,6 +1683,31 @@ class RankingTests(FreshDbTest):
         self.client.post("/api/profile", json={"resume": "Business analyst, 9 years, SQL, Jira"})
         self.assertEqual(self.client.get("/api/ranking").get_json()["needs_ai"], 3)
 
+    def test_overall_ties_broken_by_exact_score_then_interest_salary_qualify(self):
+        """KAN-46: the shown score is rounded, but Overall ranks by the exact one, then her tie-breakers."""
+        from jobsearch import ranking
+
+        def job(exact, interest, salary, qualify):
+            return {"overall_exact": exact, "parts": {"interest": {"rank": interest}, "salary": {"score": salary},
+                                                      "qualify": {"rank": qualify}}}
+
+        def ranks(jobs):
+            return ranking._competition_rank({k: ranking._overall_key(v) for k, v in jobs.items()})
+
+        # Both show 80, but the exact scores differ.
+        self.assertEqual(ranks({"a": job(79.6, 9, 1, 9), "b": job(80.4, 9, 1, 9)}), {"b": 1, "a": 2})
+        # Same exact score: better Interest rank wins, even over better Salary and Qualify.
+        self.assertEqual(ranks({"a": job(80, 2, 5, 1), "b": job(80, 1, 1, 9)}), {"b": 1, "a": 2})
+        # Same Interest rank: higher Salary rating wins over better Qualify.
+        self.assertEqual(ranks({"a": job(80, 1, 3, 1), "b": job(80, 1, 4, 9)}), {"b": 1, "a": 2})
+        # Same Salary: better Qualify rank.
+        self.assertEqual(ranks({"a": job(80, 1, 4, 5), "b": job(80, 1, 4, 2)}), {"b": 1, "a": 2})
+        # No Interest rank yet counts as last on that step; identical jobs still share a rank.
+        self.assertEqual(ranks({"a": job(80, None, 5, 1), "b": job(80, 7, 1, 9), "c": job(80, 7, 1, 9)}),
+                         {"b": 1, "c": 1, "a": 3})
+        # Float noise in the exact score doesn't decide anything.
+        self.assertEqual(ranks({"a": job(0.1 + 0.2, 1, 4, 2), "b": job(0.3, 1, 4, 5)}), {"a": 1, "b": 2})
+
     def test_resume_from_word_file(self):
         from jobsearch import ranking_files
         body = ('<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'

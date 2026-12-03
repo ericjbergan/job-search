@@ -57,6 +57,8 @@ job except Applied, Rejected and Not a fit gets rank numbers, shown in the middl
   **Commute**: the spreadsheet's 0-4 scale from work style and distance.
 - **Overall**: Qualify ×3, Interest ×3, Salary ×2, Retirement ×2, Sick & PTO ×1, Commute ×1, Bonus ×1.
   Qualify and Interest count by their rank, so they carry their full weight. Sort by **Overall rank**.
+  The score shows as a whole number, but jobs are ranked by the exact score; exact ties go to the better
+  Interest rank, then the higher Salary rating, then the better Qualify rank. Jobs equal on all of those share a rank.
 
 Her name and contact details never go to the AI. The name and contact lines at the top of her resume are left
 out (name, address, phone, email, LinkedIn), and her name, emails, phone numbers and web addresses are taken out
