@@ -1996,6 +1996,22 @@ function jobEditHtml(job) {
         </div>`;
 }
 
+// When the job was first saved to the app (KAN-49), and on jobs she's applied to, how long after that she applied:
+// "Nov 20, 2026 (12 days ago) · applied 5 days later". Calendar days, counted like closing dates.
+function dateAddedText(job) {
+    const added = closingDays(job.first_seen_at);  // negative: days ago
+    if (added === null) return '';
+    const ago = -added === 0 ? 'today' : -added === 1 ? '1 day ago' : `${-added} days ago`;
+    let text = `${shortDate(job.first_seen_at)} (${ago})`;
+    const applied = job.applied_at ? closingDays(job.applied_at) : null;
+    // Jobs from her spreadsheet can have been applied to before they were added: no count then.
+    if (applied !== null && applied >= added) {
+        const days = applied - added;
+        text += days === 0 ? ' · applied the same day' : ` · applied ${days} day${days === 1 ? '' : 's'} later`;
+    }
+    return text;
+}
+
 // Read-only view: Reference Number, Date Posted, Closing Date and Pay always (KAN-47), the rest when filled in.
 function jobDetailsView(job, payNow) {
     const none = '<span class="not-specified">not specified</span>';
@@ -2006,6 +2022,7 @@ function jobDetailsView(job, payNow) {
         ['Date Posted', esc(shortDate(job.posted_at) || '') || none],
         ['Closing Date', closingDays(job.closes_at) === null ? none : esc(shortDate(job.closes_at))],
         ['Pay', esc(payNow || '') || none],
+        ['Date Added', esc(dateAddedText(job))],
         ['Work Style', esc(modes[job.work_mode] || '')],
         ['Location', esc(job.location || '')],
         ['Why not a fit', esc(notFitLabel || '')],

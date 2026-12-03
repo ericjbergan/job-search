@@ -13,7 +13,8 @@ A small Flask app for running job searches on demand and tracking the results in
   it changes the reason or notes, or adds a reason to jobs marked before reasons existed. The Not a fit tab shows how
   many jobs have each reason.
 - **An open job** shows, in order: the posting's benefits, the status and listing buttons, **Job Posting Details**
-  (Reference Number, Date Posted, Closing Date and Pay always, "not specified" when blank, plus Notes),
+  (Reference Number, Date Posted, Closing Date and Pay always, "not specified" when blank; **Date Added**, when the
+  job was first saved, with how many days later she applied; plus Notes),
   **Description**, **Job Application Details**, then **Ranking**. On the card, the Applied button shows the date
   ("✓ Applied Nov 20"), and a status badge shows only for Interviewing, Offer and Rejected.
 - **Job Application Details** (Resume Submitted, Response, Cover letter, Interview, Resume Update page, copy location,
