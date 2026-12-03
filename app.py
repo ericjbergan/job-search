@@ -427,20 +427,58 @@ def api_reload_job(job_id):
     if not job.get("apply_link"):
         return _error("This job has no listing link to reload from")
     try:
-        fresh = importer.read_job(job["apply_link"])
+        fresh, by_ai = _read_listing(job["apply_link"], job.get("description"))
     except importer.ImportFailed as e:
         return _error(str(e))
     except Exception as e:
         return _error(f"Couldn't read the listing: {e}", 502)
-    # The site's own data comes first; ChatGPT then reads the description for anything still missing.
-    if not fresh.get("job_description"):
-        fresh["job_description"] = job.get("description")
+    changed = db.refresh_job(job_id, fresh)
+    return jsonify({"changed": changed, "filled_by_chatgpt": by_ai, "job": db.get_job(job_id)})
+
+
+def _read_listing(url, saved_description=None):
+    """Read a listing page. The site's own data comes first; the AI then reads the description
+    for anything still missing (the saved one when the page has none). Returns (fresh, by_ai);
+    fresh's description is only ever the page's own."""
+    fresh = importer.read_job(url)
+    page_description = fresh.get("job_description")
+    if not page_description:
+        fresh["job_description"] = saved_description
     try:
         by_ai = importer.fill_gaps(fresh)
     except Exception:
-        by_ai = []  # ChatGPT unavailable: keep what the site gave
-    changed = db.refresh_job(job_id, fresh)
-    return jsonify({"changed": changed, "filled_by_chatgpt": by_ai, "job": db.get_job(job_id)})
+        by_ai = []  # AI unavailable: keep what the site gave
+    fresh["job_description"] = page_description
+    return fresh, by_ai
+
+
+@app.route("/api/jobs/<int:job_id>/link", methods=["POST"])
+def api_change_link(job_id):
+    """Change the job's listing link (KAN-43): {"url": ..., "replace_description": true/false}.
+    With replace_description (or when the job had no link) the new page is read: its description
+    replaces the old one, and details the job is missing are filled in; nothing she has or
+    edited is overwritten. Returns the job, what changed, and read_error if the page couldn't
+    be read (the link is saved either way)."""
+    data = request.get_json() or {}
+    job = db.get_job(job_id)
+    if not job:
+        return _error("Job not found", 404)
+    had_link = bool((job.get("apply_link") or "").strip())
+    try:
+        job = db.change_listing_link(job_id, data.get("url"))
+    except ValueError as e:
+        return _error(str(e))
+    changed, by_ai, read_error = [], [], None
+    if data.get("replace_description") or not had_link:
+        try:
+            fresh, by_ai = _read_listing(job["apply_link"])
+            changed = db.refresh_job(job_id, fresh, only_missing=True)
+        except importer.ImportFailed as e:
+            read_error = str(e)
+        except Exception as e:
+            read_error = f"Couldn't read the listing: {e}"
+    return jsonify({"job": db.get_job(job_id), "changed": changed, "filled_by_chatgpt": by_ai,
+                    "read_error": read_error})
 
 
 @app.route("/api/skills")

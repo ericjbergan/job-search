@@ -1162,6 +1162,81 @@ class ReloadJobTests(FreshDbTest):
         self.assertEqual((item["title"], item["datePosted"]), ("BA", "2026-10-27"))
 
 
+class ChangeListingLinkTests(FreshDbTest):
+    """KAN-43: point Go to listing at a better page; the description follows only when she says so."""
+    OLD = ("Old site description. " * 15).strip()
+    NEW = ("Company site description with all the details. " * 10).strip()
+
+    def setUp(self):
+        super().setUp()
+        db.save_results([{"job_id": "a", "job_title": "BA", "employer_name": "Acme", "job_apply_link": "https://board.example/1",
+                          "job_description": self.OLD}])
+        self.jid = db.list_jobs()[0]["id"]
+
+    def change(self, url, replace, fresh=None, error=None):
+        read = mock.patch("jobsearch.importer.read_job", side_effect=error, return_value=fresh)
+        with read as r, mock.patch("jobsearch.importer.fill_gaps", return_value=[]):
+            resp = self.client.post(f"/api/jobs/{self.jid}/link", json={"url": url, "replace_description": replace})
+        return resp, r
+
+    def test_no_keeps_description_with_note(self):
+        resp, read = self.change("https://acme.example/careers/1", False)
+        self.assertEqual(resp.status_code, 200)
+        read.assert_not_called()
+        j = resp.get_json()["job"]
+        self.assertEqual(j["apply_link"], "https://acme.example/careers/1")
+        self.assertEqual((j["previous_link"], j["description_mismatch"]), ("https://board.example/1", 1))
+        self.assertEqual(j["link_changed_at"], db.datetime.now().strftime("%Y-%m-%d"))
+        self.assertEqual(j["description"], self.OLD)   # the notes aren't saved inside it
+        # A later search re-run doesn't put the old link back.
+        db.save_results([{"job_id": "a", "job_title": "BA", "employer_name": "Acme", "job_apply_link": "https://board.example/1"}])
+        self.assertEqual(db.get_job(self.jid)["apply_link"], "https://acme.example/careers/1")
+        # Reload from listing reads the new link, and its description makes the two match again.
+        with mock.patch("jobsearch.importer.read_job", return_value={"job_id": "x", "job_title": "BA", "job_description": self.NEW}) as r:
+            self.client.post(f"/api/jobs/{self.jid}/reload")
+        r.assert_called_with("https://acme.example/careers/1")
+        j = db.get_job(self.jid)
+        self.assertEqual((j["description"], j["description_mismatch"]), (self.NEW, 0))
+
+    def test_yes_replaces_description_and_fills_only_missing(self):
+        db.update_job(self.jid, {"location": "Columbus, OH"})
+        fresh = {"job_id": "x", "job_title": "Other", "job_description": self.NEW, "job_location": "Dublin, OH",
+                 "job_posted_at_datetime_utc": "2026-11-30"}
+        resp, _ = self.change("acme.example/careers/1", True, fresh)
+        r = resp.get_json()
+        j = r["job"]
+        self.assertEqual(j["apply_link"], "https://acme.example/careers/1")
+        self.assertEqual((j["description"], j["description_mismatch"]), (self.NEW, 0))
+        self.assertEqual((j["location"], j["title"], j["posted_at"][:10]), ("Columbus, OH", "BA", "2026-11-30"))
+        self.assertEqual(sorted(r["changed"]), ["description", "posted_at"])
+
+    def test_yes_but_unreadable_keeps_note_until_pasted(self):
+        resp, _ = self.change("https://www.linkedin.com/jobs/view/1", True, error=Exception("blocked"))
+        r = resp.get_json()
+        self.assertTrue(r["read_error"])
+        self.assertEqual((r["job"]["description"], r["job"]["description_mismatch"]), (self.OLD, 1))
+        self.client.patch(f"/api/jobs/{self.jid}", json={"description": "edited " * 40})   # an edit isn't the new listing
+        self.assertEqual(db.get_job(self.jid)["description_mismatch"], 1)
+        self.client.patch(f"/api/jobs/{self.jid}", json={"description": self.NEW, "description_from_listing": True})
+        self.assertEqual(db.get_job(self.jid)["description_mismatch"], 0)
+
+    def test_second_change_keeps_only_latest_previous_link(self):
+        self.change("https://acme.example/1", False)
+        self.change("https://acme.example/2", False)
+        self.assertEqual(db.get_job(self.jid)["previous_link"], "https://acme.example/1")
+
+    def test_bad_or_same_link_and_adding_one(self):
+        self.assertEqual(self.change("not a link", False)[0].status_code, 400)
+        self.assertEqual(self.change("https://board.example/1", False)[0].status_code, 400)
+        db.save_results([{"job_id": "b", "job_title": "PM", "employer_name": "Acme"}])
+        bid = next(j["id"] for j in db.list_jobs() if j["title"] == "PM")
+        with mock.patch("jobsearch.importer.read_job", return_value={"job_id": "x", "job_title": "PM", "job_description": self.NEW}), \
+             mock.patch("jobsearch.importer.fill_gaps", return_value=[]):
+            j = self.client.post(f"/api/jobs/{bid}/link", json={"url": "https://acme.example/pm"}).get_json()["job"]
+        self.assertEqual((j["previous_link"], j["link_changed_at"], j["description_mismatch"]), (None, None, 0))
+        self.assertEqual(j["description"], self.NEW)   # a job with no link gets its missing description
+
+
 class FillGapsTests(unittest.TestCase):
     TEXT = ("We are hiring a Business Analyst to join our Dublin, OH team. This is a hybrid role with three days "
             "in the office. Compensation: $85,000 - $100,000 per year plus bonus. Requisition R-4521. " * 3)

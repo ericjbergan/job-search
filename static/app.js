@@ -1030,6 +1030,9 @@ async function openJob(jobId, closeOthers) {
             </label>
             ${apply ? `<a class="apply" href="${apply}" target="_blank" rel="noopener noreferrer">Go to listing ↗</a>` : ''}
             ${apply ? `<button class="small secondary" onclick="reloadJob(${job.id}, this)" title="Read the listing page again to fill in the description and details">Reload from listing</button>` : ''}
+            <button class="small secondary" onclick="changeListingLink(${job.id})" title="${job.apply_link
+                ? 'Point Go to listing at a better page for this job, like the company’s own site'
+                : 'Add the web address of this job’s listing'}">${job.apply_link ? 'Change listing link' : 'Add listing link'}</button>
             <button class="small secondary" onclick="openTailor(${job.id})" title="Suggest resume changes for this job (within her real experience)">Tailor resume</button>
         </div>
         ${isRanked(job) ? `<div class="match-box" id="match-${job.id}"><div class="hint">Loading ranking…</div></div>` : ''}
@@ -1067,8 +1070,8 @@ function hasDescription(job) {
 }
 
 function descriptionHtml(job) {
-    if (hasDescription(job)) return `<div class="description">${esc(job.description)}</div>`;
-    return `
+    if (hasDescription(job)) return `${listingNotesHtml(job)}<div class="description">${esc(job.description)}</div>`;
+    return `${listingNotesHtml(job)}
         <div class="desc-missing" id="descbox-${job.id}">
             <div class="desc-status" id="descstatus-${job.id}">${job.apply_link
                 ? 'No description yet.' : 'No description yet, and there is no listing link to read it from.'}</div>
@@ -1078,6 +1081,155 @@ function descriptionHtml(job) {
             </label>
             <button class="small" onclick="saveDescription(${job.id}, this)">Save description</button>
         </div>`;
+}
+
+// --- changing the listing link (KAN-43) -------------------------------------------------------
+// Red notes above the description (kept apart from it, so ranking, Tailor and Reload never read
+// them): the link it replaced, and that the description is from a different site than the link,
+// until the description is replaced from the new link (Reload from listing) or pasted from it.
+
+state.pasteOpenFor = null;  // job whose "paste the new description" box starts open
+
+function listingNotesHtml(job) {
+    const notes = [];
+    if (job.previous_link && job.link_changed_at) {
+        const prev = safeUrl(job.previous_link);
+        notes.push(`<div>Listing location updated on ${esc(shortDate(job.link_changed_at))}. Previous listing location was
+            ${prev ? `<a href="${prev}" target="_blank" rel="noopener noreferrer">${esc(job.previous_link)}</a>` : esc(job.previous_link)}</div>`);
+    }
+    if (job.description_mismatch) {
+        notes.push(`<div>The ‘Go to Listing’ and Job Description text are from two different websites.</div>
+            <details class="listing-paste" ${state.pasteOpenFor === job.id ? 'open' : ''}>
+                <summary>Use the new listing’s description</summary>
+                <div class="hint">Reload from listing replaces this description with the new listing’s, when the site
+                    can be read. Or open the listing, copy its description and paste it here.</div>
+                <textarea id="linkpaste-${job.id}" rows="6"
+                    placeholder="On the listing page press Ctrl+A, then Ctrl+C, and paste here (Ctrl+V)"></textarea>
+                <button class="small" onclick="saveListingDescription(${job.id}, this)">Save description</button>
+            </details>`);
+    }
+    return notes.length ? `<div class="listing-notes">${notes.join('')}</div>` : '';
+}
+
+async function saveListingDescription(jobId, button) {
+    const text = document.getElementById(`linkpaste-${jobId}`).value;
+    if (text.trim().length < MIN_DESCRIPTION) {
+        showMessage('That looks too short to be the whole description. Copy the full listing text and paste it in.', true);
+        return;
+    }
+    button.disabled = true;
+    try {
+        const job = await api(`/api/jobs/${jobId}`, { method: 'PATCH', body: { description: text, description_from_listing: true } });
+        state.pasteOpenFor = null;
+        await refreshAfterDescription(jobId, `Description replaced with the new listing’s for “${job.title}”.`);
+    } catch (e) {
+        showMessage(e.message, true);
+        button.disabled = false;
+    }
+}
+
+// The window for a new link. Resolves to {url, replace} or null when she cancels.
+function askListingLink(job) {
+    let modal = document.getElementById('linkModal');
+    if (!modal) {
+        modal = document.createElement('div');
+        modal.id = 'linkModal';
+        modal.className = 'rank-modal hidden';
+        document.body.appendChild(modal);
+    }
+    const adding = !job.apply_link;
+    const askDescription = !adding && hasDescription(job);
+    const title = adding ? 'Add listing link' : 'Change listing link';
+    const head = `<div class="rank-modal-head"><h3>${title}</h3></div>
+        <div class="rank-modal-job">${esc(job.title || '')}${job.company ? ' · ' + esc(job.company) : ''}</div>`;
+    return new Promise(resolve => {
+        const onKey = e => { if (e.key === 'Escape') done(null); };
+        const done = value => { modal.classList.add('hidden'); document.removeEventListener('keydown', onKey); resolve(value); };
+        document.addEventListener('keydown', onKey);
+        modal.onclick = e => { if (e.target === modal) done(null); };
+        const askUrl = value => {
+            modal.innerHTML = `<div class="rank-modal-box link-box" role="dialog" aria-label="${title}">
+                ${head}
+                ${adding ? '' : `<div class="hint">Now: ${esc(job.apply_link)}</div>`}
+                <label>New listing link
+                    <input id="newLinkUrl" type="url" maxlength="2000" placeholder="https://" value="${esc(value || '')}">
+                </label>
+                <div class="link-buttons">
+                    <button type="button" class="small" id="newLinkSave">Save</button>
+                    <button type="button" class="small secondary" id="newLinkCancel">Cancel</button>
+                </div>
+            </div>`;
+            const input = modal.querySelector('#newLinkUrl');
+            const save = () => {
+                const url = input.value.trim();
+                if (!/^(https?:\/\/)?[^\s\/]+\.[^\s\/]+/i.test(url)) {
+                    input.focus();
+                    return showMessage('Paste the full web address of the listing (https://...).', true);
+                }
+                if (url === job.apply_link) return showMessage('That’s already this job’s listing link.', true);
+                if (askDescription) askReplace(url); else done({ url, replace: false });
+            };
+            modal.querySelector('#newLinkSave').onclick = save;
+            input.onkeydown = e => { if (e.key === 'Enter') save(); };
+            modal.querySelector('#newLinkCancel').onclick = () => done(null);
+            input.focus();
+        };
+        const askReplace = url => {
+            modal.innerHTML = `<div class="rank-modal-box link-box" role="dialog" aria-label="Change the job description?">
+                ${head}
+                <h4>Would you like to change the Job Description?</h4>
+                <div class="hint"><b>Yes</b> reads the new listing for its description (and any details this job is
+                    missing). <b>No</b> keeps the description you have, with a note that it’s from a different website.</div>
+                <div class="link-buttons">
+                    <button type="button" class="small" id="replaceYes">Yes</button>
+                    <button type="button" class="small" id="replaceNo">No</button>
+                    <button type="button" class="small secondary" id="replaceBack">Back</button>
+                </div>
+            </div>`;
+            modal.querySelector('#replaceYes').onclick = () => done({ url, replace: true });
+            modal.querySelector('#replaceNo').onclick = () => done({ url, replace: false });
+            modal.querySelector('#replaceBack').onclick = () => askUrl(url);
+            modal.querySelector('#replaceYes').focus();
+        };
+        modal.classList.remove('hidden');
+        askUrl('');
+    });
+}
+
+async function changeListingLink(jobId) {
+    let job;
+    try { job = await api(`/api/jobs/${jobId}`); } catch (e) { return showMessage(e.message, true); }
+    const choice = await askListingLink(job);
+    if (!choice) return;
+    const reading = choice.replace || !job.apply_link;
+    showMessage(reading ? 'Saving the link and reading the new listing…' : 'Saving the link…');
+    try {
+        const r = await api(`/api/jobs/${jobId}/link`, { method: 'POST', body: { url: choice.url, replace_description: choice.replace } });
+        const failed = choice.replace && r.job.description_mismatch;
+        state.pasteOpenFor = failed ? jobId : null;
+        await loadJobs();
+        if (document.getElementById(`detail-${jobId}`)) await openJob(jobId, false);
+        const names = { location: 'location', is_remote: 'work style', employment_type: 'job type', posted_at: 'date posted',
+                        closes_at: 'closing date', salary_min: 'pay', salary_max: 'pay', salary_period: 'pay', salary_text: 'pay',
+                        req_number: 'reference number', work_mode: 'work style', work_mode_source: 'work style' };
+        const filled = [...new Set(r.changed.filter(c => c !== 'description').map(c => names[c] || c))];
+        const extra = filled.length ? ` Filled in from it: ${filled.join(', ')}.` : '';
+        if (!job.apply_link) {
+            showMessage('Listing link added.' + (r.changed.includes('description') ? ' The description was read from it.' : '') + extra);
+        } else if (failed) {
+            // (read_error is the Add Job wording, which talks about a different box, so it isn't shown.)
+            showMessage('Listing link changed, but the description couldn’t be read from the new listing (the site may '
+                + 'block automatic reading). Paste it in the box under the red note, or leave the description as it is.', true);
+            const box = document.getElementById(`linkpaste-${jobId}`);
+            if (box) { box.scrollIntoView({ block: 'center' }); box.focus(); }
+        } else if (choice.replace) {
+            showMessage('Listing link changed and the description replaced with the new listing’s.' + extra);
+        } else {
+            showMessage('Listing link changed. The description was kept.');
+        }
+    } catch (e) {
+        showMessage(e.message, true);
+    }
 }
 
 async function autoFillDescription(jobId) {

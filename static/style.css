@@ -503,3 +503,14 @@ button.not-fit-option:hover, button.not-fit-option:focus { background: #f0f4fb; 
 button.not-fit-option.on { border-color: #1f3a5f; font-weight: 600; }
 .reason-counts { background: #fff; border-radius: 8px; padding: 8px 12px; margin-bottom: 10px; font-size: 13px; color: #444; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08); }
 .reason-counts-label { font-weight: 600; color: #1f3a5f; }
+
+/* Changing the listing link (KAN-43): notes in red above the description, kept apart from it. */
+.listing-notes { color: #c0392b; font-size: 13px; margin: 0 0 8px; }
+.listing-notes > div { margin-bottom: 4px; }
+.listing-notes a { color: #c0392b; word-break: break-all; }
+.listing-paste { color: #333; margin: 4px 0 8px; }
+.listing-paste summary { cursor: pointer; color: #1f3a5f; }
+.listing-paste textarea { width: 100%; resize: vertical; font-size: 13px; margin: 6px 0; }
+.link-box label { display: block; margin: 8px 0; }
+.link-box input { width: 100%; }
+.link-buttons { display: flex; gap: 8px; margin-top: 10px; }

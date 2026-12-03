@@ -114,6 +114,9 @@ CREATE TABLE IF NOT EXISTS jobs (
     interviewed     INTEGER,
     listing_copy_location TEXT,
     not_fit_reason  TEXT,
+    previous_link   TEXT,
+    link_changed_at TEXT,
+    description_mismatch INTEGER NOT NULL DEFAULT 0,
     edited_fields   TEXT,
     added_by_hand   INTEGER NOT NULL DEFAULT 0,
     found_where     TEXT,
@@ -199,6 +202,9 @@ LISTING_EDITS = {
     "closes_at": ("closes_at",),
     "description": ("description",),
 }
+# Columns a search re-run or Reload leaves alone once she's changed them: her listing edits, plus
+# the listing link when she changed it (KAN-43).
+LOCKED_COLUMNS = {**LISTING_EDITS, "apply_link": ("apply_link",)}
 MAX_DESCRIPTION = 50000
 # Shorter than this counts as "no description" (too little for skills or match scoring to read).
 MIN_DESCRIPTION = 200
@@ -270,7 +276,9 @@ def _migrate(conn):
                  ("found_where", "TEXT"), ("reference_number", "TEXT"), ("resume_submitted", "TEXT"),
                  ("cover_letter", "INTEGER"), ("resume_link", "TEXT"), ("callback_chances", "TEXT"),
                  ("response_date", "TEXT"), ("interviewed", "INTEGER"), ("listing_copy_location", "TEXT"),
-                 ("edited_fields", "TEXT"), ("skills_read_hash", "TEXT"), ("not_fit_reason", "TEXT")),
+                 ("edited_fields", "TEXT"), ("skills_read_hash", "TEXT"), ("not_fit_reason", "TEXT"),
+                 ("previous_link", "TEXT"), ("link_changed_at", "TEXT"),
+                 ("description_mismatch", "INTEGER NOT NULL DEFAULT 0")),
     }
     for table, columns in added.items():
         cols = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
@@ -815,7 +823,7 @@ def save_results(results, search_id=None, company_id=None, force_new=False):
                 # Details she corrected by hand stay as she set them.
                 edited = conn.execute("SELECT edited_fields FROM jobs WHERE id = ?", (row_id,)).fetchone()["edited_fields"]
                 for name in json.loads(edited or "[]"):
-                    for col in LISTING_EDITS.get(name, ()):
+                    for col in LOCKED_COLUMNS.get(name, ()):
                         refresh.pop(col, None)
                 refresh["last_seen_at"] = ts
                 conn.execute(f"UPDATE jobs SET {', '.join(f'{k} = ?' for k in refresh)} WHERE id = ?",
@@ -1093,23 +1101,58 @@ _RELOAD_COLUMNS = ("description", "location", "is_remote", "employment_type", "p
                    "work_mode", "work_mode_source")
 
 
-def refresh_job(job_id, fresh):
+def refresh_job(job_id, fresh, only_missing=False):
     """Update one saved job from a fresh read of its listing. Only fills in what the listing
-    has (never blanks a field out), and skips anything she edited by hand. Returns the
-    names of the columns that changed."""
+    has (never blanks a field out), and skips anything she edited by hand; only_missing also
+    leaves every field that already has a value. Returns the names of the columns that changed.
+
+    While the description is from a different site than the listing link (KAN-43), a real
+    description from the listing replaces it, even one she edited, and the two match again."""
     v = _job_values(fresh)
     with connect() as conn:
         row = conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
         if not row:
             return []
-        locked = {col for name in json.loads(row["edited_fields"] or "[]") for col in LISTING_EDITS.get(name, ())}
+        edited = json.loads(row["edited_fields"] or "[]")
+        locked = {col for name in edited for col in LOCKED_COLUMNS.get(name, ())}
         changes = {c: v[c] for c in _RELOAD_COLUMNS
-                   if c not in locked and v.get(c) not in (None, "") and v[c] != row[c]}
+                   if c not in locked and v.get(c) not in (None, "") and v[c] != row[c]
+                   and not (only_missing and row[c] not in (None, ""))}
+        if row["description_mismatch"] and len((v.get("description") or "").strip()) >= MIN_DESCRIPTION:
+            if v["description"] != row["description"]:
+                changes["description"] = v["description"]
+            changes["description_mismatch"] = 0
+            if "description" in edited:
+                changes["edited_fields"] = json.dumps([n for n in edited if n != "description"])
         if changes:
             changes["last_seen_at"] = now_iso()
             conn.execute(f"UPDATE jobs SET {', '.join(f'{k} = ?' for k in changes)} WHERE id = ?",
                          (*changes.values(), job_id))
-    return [c for c in changes if c != "last_seen_at"]
+    return [c for c in changes if c not in ("last_seen_at", "description_mismatch", "edited_fields")]
+
+
+def change_listing_link(job_id, url):
+    """Point the job's "Go to listing" at a new page (KAN-43). Remembers the link it replaces
+    (only the latest change) and, when the job had a link and a description, notes that the
+    description is now from a different site until it's replaced from the new link or pasted.
+    A search re-run won't put the old link back. Returns the updated job."""
+    url = _clean_value("listing link", "link", 2000, url)
+    if not url or not re.match(r"https?://[^\s/]+\.[^\s/]+", url):
+        raise ValueError("Paste the full web address of the listing (https://...)")
+    with connect() as conn:
+        row = conn.execute("SELECT apply_link, description, edited_fields FROM jobs WHERE id = ?", (job_id,)).fetchone()
+        if not row:
+            raise LookupError("Job not found")
+        old = (row["apply_link"] or "").strip()
+        if url == old:
+            raise ValueError("That's already this job's listing link")
+        edited = set(json.loads(row["edited_fields"] or "[]")) | {"apply_link"}
+        sets = {"apply_link": url, "edited_fields": json.dumps(sorted(edited))}
+        if old:
+            sets.update(previous_link=old, link_changed_at=datetime.now().strftime("%Y-%m-%d"),
+                        description_mismatch=int(len((row["description"] or "").strip()) >= MIN_DESCRIPTION))
+        conn.execute(f"UPDATE jobs SET {', '.join(f'{k} = ?' for k in sets)} WHERE id = ?", (*sets.values(), job_id))
+    return get_job(job_id)
 
 
 def apply_spreadsheet_row(job_id, row, mark_by_hand=False):
@@ -1222,6 +1265,9 @@ def update_job(job_id, fields):
     listing_edits = [k for k in LISTING_EDITS if k in fields]
     for name in listing_edits:
         updates.update(_listing_edit_columns(name, fields[name]))
+    # She pasted the description from the job's current listing: it and the link match again (KAN-43).
+    if "description" in fields and fields.get("description_from_listing"):
+        updates["description_mismatch"] = 0
     if "status" in updates and updates["status"] not in STATUSES:
         raise ValueError(f"Unknown status: {updates['status']}")
     if "interest_level" in updates:

@@ -13,6 +13,13 @@ A small Flask app for running job searches on demand and tracking the results in
 - **Closing soon:** New and Interested jobs closing between today and 3 days from now are highlighted pink. The closing
   date comes from the listing when it gives one; she can also set or change it under the job's details (Edit), and a
   date she set isn't replaced by the listing's.
+- **Change listing link:** in a job's details, point **Go to listing** at a better page (like the company's own
+  site), or **Add listing link** when there's none. When the job has a description, she's asked whether to change it:
+  **Yes** reads the new page for its description and fills in details the job is missing (never replacing ones it
+  has or she edited); **No** keeps it. Red notes above the description (not saved in it) say when the link changed
+  and what the previous one was (latest change only), and, while the description is from the old site, that the two
+  are from different websites. That note goes away once the description comes from the new link: Reload from
+  listing, or pasting it in the box under the note. Search re-runs don't put the old link back.
 - **Back up** saves a dated copy of `jobs.db` (`jobs-YYYY-MM-DD.db`, one per day) to a **Job Search backups** folder in OneDrive, which syncs it off the computer. Set `BACKUP_DIR` in `.env` to use a different folder. The database is never pushed to GitHub: the repo is public.
 
 ## Setup (Windows)
