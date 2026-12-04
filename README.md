@@ -7,14 +7,15 @@ A small Flask app for running job searches on demand and tracking the results in
 - **Starter data:** a brand-new database is loaded once from `seed/seed.json` — 56 Columbus-area companies (priority, Glassdoor rating, notes) and two saved Business Analyst searches.
 - **Benefits:** each job shows the benefits its posting mentions (401(k) match, PTO days, pension, bonus, tuition, parental leave...). A **Benefits** panel — from any job, even if its company isn't saved, or from the company list — holds Retirement / Sick & PTO / Commute / Bonus scores on the spreadsheet's 1-4 scales plus notes. **Look up benefits** (needs `OPENAI_API_KEY`) follows "benefits" links from the listing and careers site and has ChatGPT pull out facts, keeping each one's quote and source; quotes are checked against the page. When no page can be found it uses ChatGPT web search instead (marked "verify"). Suggested scores never overwrite the ones you've entered.
 - **Tracking:** every job gets a status (new, interested, applied, interviewing, offer, rejected, not a fit) and notes. Re-running a search never overwrites them.
-  Marking a job **Not a fit** asks why (location, clearance, no interest, qualifications, no longer available);
-  Cancel leaves the status as it was. She can add optional **Not a fit Notes** (up to 500 characters) under the
-  reasons, then Save. The reason shows as a tag on the card (hover for the notes; ✎ means it has some), and clicking
-  it changes the reason or notes, or adds a reason to jobs marked before reasons existed. The Not a fit tab shows how
-  many jobs have each reason.
+  Marking a job **Not a fit** asks why (location, clearance, no interest, qualifications, no longer available):
+  pick one or more. Cancel leaves the status as it was. Optional **Not a fit Notes** (up to 500 characters, one box
+  however many reasons) go under the reasons, then Save. The reasons show as one tag on the card ("Why: Location is
+  an issue, Lack of Qualifications"; hover for the notes; ✎ means it has some), and clicking it changes the reasons
+  or notes, or adds reasons to jobs marked before reasons existed. The Not a fit tab shows how many jobs have each
+  reason; a job with several counts under each.
 - **An open job** shows, in order: the posting's benefits, the status and listing buttons, **Job Posting Details**
   (Reference Number, Date Posted, Closing Date and Pay always, "not specified" when blank; **Date Added**, when the
-  job was first saved, with how many days later she applied; plus Notes),
+  job was first saved, with how many days later it was applied to; plus Notes),
   **Description**, **Job Application Details**, then **Ranking**. On the card, the Applied button shows the date
   ("✓ Applied Nov 20"), and a status badge shows only for Interviewing, Offer and Rejected.
 - **Job Application Details** (Resume Submitted, Response, Cover letter, Interview, Resume Update page, copy location,
@@ -22,12 +23,12 @@ A small Flask app for running job searches on demand and tracking the results in
   fit jobs that have any. Marking a job Applied opens them to fill in (all optional; Save or Skip). Moving a job back
   to New or Interested asks whether to keep them: Yes keeps them hidden until it's Applied again, No clears them.
 - **Closing soon:** New and Interested jobs closing between today and 3 days from now are highlighted pink. The closing
-  date comes from the listing when it gives one; she can also set or change it under the job's details (Edit), and a
-  date she set isn't replaced by the listing's.
+  date comes from the listing when it gives one; it can also be set or changed under the job's details (Edit), and a
+  date set there isn't replaced by the listing's.
 - **Change listing link:** in a job's details, point **Go to listing** at a better page (like the company's own
-  site), or **Add listing link** when there's none. When the job has a description, she's asked whether to change it:
+  site), or **Add listing link** when there's none. When the job has a description, the app asks whether to change it:
   **Yes** reads the new page for its description and fills in details the job is missing (never replacing ones it
-  has or she edited); **No** keeps it. Red notes above the description (not saved in it) say when the link changed
+  has or that were edited); **No** keeps it. Red notes above the description (not saved in it) say when the link changed
   and what the previous one was (latest change only), and, while the description is from the old site, that the two
   are from different websites. That note goes away once the description comes from the new link: Reload from
   listing, or pasting it in the box under the note. Search re-runs don't put the old link back.
@@ -44,13 +45,13 @@ The database (`jobs.db`) is created on first run and loaded with the starter com
 
 ## Ranking jobs
 
-Paste her resume (or load a .docx/.txt) and her interests (three lists: work she likes, fine in small doses,
+Paste the resume (or load a .docx/.txt) and the interests (three lists: work you like, fine in small doses,
 keep to a minimum) in the **Resume & interests** card, then click **Rank Jobs** above the job list. Every
 job except Applied, Rejected and Not a fit gets rank numbers, shown in the middle of each job card:
 
-- **Qualify** and **Interest**: Claude Sonnet compares each listing with her resume and interest lists
-  (only when she clicks Rank Jobs, never on its own), and the jobs are ranked 1 = best. Click the label
-  for the Qualify / Interest Rank Summary (what she meets or is missing; the job's mix of work).
+- **Qualify** and **Interest**: Claude Sonnet compares each listing with the resume and interest lists
+  (only when Rank Jobs is clicked, never on its own), and the jobs are ranked 1 = best. Click the label
+  for the Qualify / Interest Rank Summary (what the resume meets or is missing; the job's mix of work).
 - **Salary Rating** on the top of the pay range: 5 = $135k+, 4 = $125-135k, 3 = not listed,
   2 = $120-125k, 1 = under $120k.
 - **Retirement, Sick & PTO, Bonus**: the company's 1-4 ratings from the Benefits panel (2 = no info);
@@ -60,40 +61,40 @@ job except Applied, Rejected and Not a fit gets rank numbers, shown in the middl
   The score shows as a whole number, but jobs are ranked by the exact score; exact ties go to the better
   Interest rank, then the higher Salary rating, then the better Qualify rank. Jobs equal on all of those share a rank.
 
-Her name and contact details never go to the AI. The name and contact lines at the top of her resume are left
-out (name, address, phone, email, LinkedIn), and her name, emails, phone numbers and web addresses are taken out
-of the rest. Tailor resume does the same. Her own resume file keeps them all.
+The job seeker's name and contact details never go to the AI. The name and contact lines at the top of the resume
+are left out (name, address, phone, email, LinkedIn), and the name, emails, phone numbers and web addresses are taken
+out of the rest. Tailor resume does the same. The resume file itself keeps them all.
 
-Opening a job shows the full breakdown, where she can also set her own Qualify / Interest score.
-The resume and interests stay in her local database.
+Opening a job shows the full breakdown, where you can also set your own Qualify / Interest score.
+The resume and interests stay in the local database.
 
-## Tailoring her resume to a job
+## Tailoring the resume to a job
 
-Open a job and click **Tailor resume**. It starts from the Word resume she last loaded with
-**Load resume file…** (kept in the database), or `profile/Resume.docx` if she hasn't loaded one. Claude Sonnet
-reads it against the listing, and the window goes through her resume section by section:
+Open a job and click **Tailor resume**. It starts from the Word resume last loaded with
+**Load resume file…** (kept in the database), or `profile/Resume.docx` if none has been loaded. Claude Sonnet
+reads it against the listing, and the window goes through the resume section by section:
 
 - **Professional Summary** (gray): current, suggested (new words in bold) and a summary of the changes.
 - **Skills sections** (green: Key Skills, Common Artifacts Produced, Recent Tools & Technology): current,
   suggested, what was added and removed, and a summary of the other changes (such as why the order changed).
-- **Experience**: one colored part per job (by its order on her resume: orange, teal, blue, purple, then more
-  colors). It shows only the bullets worth changing, numbered as on her resume. Each has the ATS keywords it adds
+- **Experience**: one colored part per job (by its order on the resume: orange, teal, blue, purple, then more
+  colors). It shows only the bullets worth changing, numbered as on the resume. Each has the ATS keywords it adds
   and the listing's qualifications it addresses.
 
-Each has a box that starts with the suggestion. She edits it, then clicks **Save to New Resume**. A saved box turns
-black on light gray; if she edits it again, it goes back to gray on white until she saves again. Saved boxes are
-kept per job, so she can close the window and pick up later.
+Each has a box that starts with the suggestion. Edit it, then click **Save to New Resume**. A saved box turns
+black on light gray; edited again, it goes back to gray on white until it's saved again. Saved boxes are
+kept per job, so the window can be closed and picked up later.
 
-The header stays at the top while she scrolls. It has **go to listing** (opens the listing in a new window),
-**ask again** (new suggestions; her saved boxes stay) and **Preview New Resume**. The preview shows the whole
-new resume as text with her saved boxes highlighted, then **Still Missing**: the ATS keywords that aren't in the
-new resume, and the listing's qualifications that her resume doesn't show and no saved bullet covers yet.
-**Save** downloads `<Company>-<Job Title> - Suggested Resume.docx` (same layout as hers) to her Downloads
-folder; **Continue editing** goes back with everything kept. Her own resume file is never changed.
+The header stays at the top while scrolling. It has **go to listing** (opens the listing in a new window),
+**ask again** (new suggestions; saved boxes stay) and **Preview New Resume**. The preview shows the whole
+new resume as text with the saved boxes highlighted, then **Still Missing**: the ATS keywords that aren't in the
+new resume, and the listing's qualifications that the resume doesn't show and no saved bullet covers yet.
+**Save** downloads `<Company>-<Job Title> - Suggested Resume.docx` (same layout as the original) to the Downloads
+folder; **Continue editing** goes back with everything kept. The original resume file is never changed.
 
-The AI's answer is checked before it's shown. Keywords must appear in the listing and be missing from her
+The AI's answer is checked before it's shown. Keywords must appear in the listing and be missing from the
 resume. Qualifications must be copied from the listing. A bullet only claims the keywords its new text really
-adds. Words new to her resume are flagged in red, so she keeps only what's true. Names, contact details,
+adds. Words new to the resume are flagged in red, so only what's true is kept. Names, contact details,
 headings, employers, titles and dates can't be changed. Suggestions are kept per job, so reopening costs
 nothing until the resume or listing changes.
 
@@ -103,7 +104,7 @@ Each AI step uses the service that did it best in a side-by-side test:
 
 - **Reading listings** (pasted text, filling in missing details): ChatGPT (`OPENAI_API_KEY`). The two were about even.
 - **Benefits lookups** (benefits pages and web search): Claude (`ANTHROPIC_API_KEY`). It found real figures with quotes.
-- **Scoring Interested jobs** (resume and interests vs the listing): Claude Sonnet. It read her resume accurately and judged each job's mix of work; ChatGPT missed tools on her resume.
+- **Scoring Interested jobs** (resume and interests vs the listing): Claude Sonnet. It read the resume accurately and judged each job's mix of work; ChatGPT missed tools on the resume.
 - **Tailor resume**: Claude Sonnet, suggesting summary, skills and bullet changes for a listing.
 
 Change any of them in `.env` with `AI_LISTINGS`, `AI_BENEFITS`, `AI_MATCHING` or `AI_APPLICATIONS` (Tailor resume) (`openai` or `claude`). If the chosen
@@ -137,7 +138,7 @@ Click **+ Add** under Companies and paste the careers page URL. These are recogn
 
 Many companies put their own domain in front (e.g. `careers.nationwide.com` is Workday underneath). For those, and for iCIMS/Jibe, Radancy and Phenom sites, pick the **Job board** type by hand and fill in the **Board ID** (the form shows the expected format). Anything else uses JSearch.
 
-In the company list, the company's **name** is a link that opens its careers page in a new window; clicking anywhere else on the row still filters the jobs to that company. A JSearch company keeps its careers page URL just for this link. The careers links Jen listed (`careers_links` in `seed/seed.json`) are filled in once on each database, only where a company's URL was blank.
+In the company list, the company's **name** is a link that opens its careers page in a new window; clicking anywhere else on the row still filters the jobs to that company. A JSearch company keeps its careers page URL just for this link. The careers links in the starter data (`careers_links` in `seed/seed.json`) are filled in once on each database, only where a company's URL was blank.
 
 Above the company list, **Filter:** narrows it by how each company is searched:
 - **JSearch:** shows only the companies searched through JSearch. Those are worth checking by hand through their name link.
@@ -146,9 +147,9 @@ Above the company list, **Filter:** narrows it by how each company is searched:
 
 **Reset** also turns the filter off, but leaves the ticks alone.
 
-When she has searched a company's site herself, **Searched** on its row marks it as checked today, with **Undo** in
+After searching a company's site by hand, **Searched** on its row marks it as checked today, with **Undo** in
 the message in case of a slip. Opening the site through the name link doesn't count. "checked X days ago" shows
-whichever is newer: her Searched click or the app's Check, Check selected or Check all. **Sort** has
+whichever is newer: the Searched click or the app's Check, Check selected or Check all. **Sort** has
 **Checked-Oldest to Newest** (never-checked companies first) and **Checked-Newest to Oldest** (never-checked last).
 
 ## Missing information

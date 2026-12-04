@@ -215,7 +215,8 @@ MAX_DESCRIPTION = 50000
 MIN_DESCRIPTION = 200
 EDITABLE_JOB_FIELDS = ("status", "notes", "interest_level", "not_fit_reason", "not_fit_notes", *APPLICATION_FIELDS)
 NOT_FIT_NOTES_MAX = 500
-# Why a job is Not a fit (KAN-40): key -> label. Required when she marks a job Not a fit.
+# Why a job is Not a fit (KAN-40): key -> label. At least one is required when a job is marked Not a fit;
+# several are stored comma-separated in this order (KAN-50).
 NOT_FIT_REASONS = {
     "location": "Location is an issue",
     "clearance": "Current Government clearance required",
@@ -1308,6 +1309,16 @@ def update_job(job_id, fields):
         )
 
 
+def not_fit_reasons_value(value):
+    """One or more reasons (KAN-50), as a list or "location,qualifications" -> the stored text: known keys
+    only, each once, in the list's order. Raises ValueError when none is picked or one is unknown."""
+    keys = value if isinstance(value, (list, tuple)) else str(value or "").split(",")
+    keys = {str(k).strip() for k in keys if str(k).strip()}
+    if not keys or keys - set(NOT_FIT_REASONS):
+        raise ValueError("Pick why this job is not a fit")
+    return ",".join(k for k in NOT_FIT_REASONS if k in keys)
+
+
 def _check_not_fit_reason(conn, job_id, updates):
     """Marking a job Not a fit needs a reason (KAN-40); a reason, and her optional notes on it
     (KAN-45), only go on a Not a fit job, and leaving Not a fit clears them."""
@@ -1315,9 +1326,7 @@ def _check_not_fit_reason(conn, job_id, updates):
     current = row["status"] if row else None
     status = updates.get("status", current)
     if "not_fit_reason" in updates:
-        reason = (updates["not_fit_reason"] or "").strip() or None
-        if reason not in NOT_FIT_REASONS:
-            raise ValueError("Pick why this job is not a fit")
+        reason = not_fit_reasons_value(updates["not_fit_reason"])
         if status != "not_a_fit":
             raise ValueError("Only a Not a fit job has a reason")
         updates["not_fit_reason"] = reason

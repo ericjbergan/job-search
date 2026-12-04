@@ -226,27 +226,39 @@ async function setStatus(jobId, status, current) {
 
 const NOT_FIT_NOTES_MAX = 500;  // same as the server
 
+// A job's reasons as a list of keys, in the list's order (stored as "location,qualifications"; KAN-50).
+function notFitKeys(job) {
+    const keys = String(job.not_fit_reason || '').split(',').map(k => k.trim());
+    return state.notFitReasonOrder.filter(k => keys.includes(k));
+}
+
+function notFitLabels(job) {
+    return notFitKeys(job).map(k => state.notFitReasons[k]).join(', ');
+}
+
 async function markNotFit(jobId) {
-    const answer = await askNotFitReason(jobId, null, '');
+    const answer = await askNotFitReason(jobId, [], '');
     if (!answer) return false;
-    return updateJob(jobId, { status: 'not_a_fit', not_fit_reason: answer.reason, not_fit_notes: answer.notes });
+    return updateJob(jobId, { status: 'not_a_fit', not_fit_reason: answer.reasons, not_fit_notes: answer.notes });
 }
 
 async function changeNotFitReason(event, jobId) {
     event.stopPropagation();
     const job = (state.listedJobs || []).find(j => j.id === jobId) || {};
-    const answer = await askNotFitReason(jobId, job.not_fit_reason || null, job.not_fit_notes || '');
-    if (answer && (answer.reason !== job.not_fit_reason || answer.notes !== (job.not_fit_notes || ''))) {
-        await updateJob(jobId, { not_fit_reason: answer.reason, not_fit_notes: answer.notes });
+    const current = notFitKeys(job);
+    const answer = await askNotFitReason(jobId, current, job.not_fit_notes || '');
+    if (answer && (answer.reasons.join(',') !== current.join(',') || answer.notes !== (job.not_fit_notes || ''))) {
+        await updateJob(jobId, { not_fit_reason: answer.reasons, not_fit_notes: answer.notes });
     }
 }
 
-// Resolves to {reason, notes} once she picks a reason and clicks Save, or null if she cancelled.
+// Resolves to {reasons: [keys], notes} once at least one reason is picked and Save is clicked, or null on Cancel.
+// Each reason button turns on and off, so several can be picked (KAN-50); there's one notes box for all of them.
 function askNotFitReason(jobId, current, notes) {
     const job = (state.listedJobs || []).find(j => j.id === jobId) || {};
     const modal = modalBox('notFitModal');
     return new Promise(resolve => {
-        let picked = state.notFitReasons[current] ? current : null;
+        const picked = new Set(current.filter(k => state.notFitReasons[k]));
         const onKey = e => { if (e.key === 'Escape') done(null); };
         const done = value => { modal.classList.add('hidden'); document.removeEventListener('keydown', onKey); resolve(value); };
         document.addEventListener('keydown', onKey);
@@ -254,9 +266,10 @@ function askNotFitReason(jobId, current, notes) {
         modal.innerHTML = `<div class="rank-modal-box not-fit-box" role="dialog" aria-label="Why is this job not a fit?">
             <div class="rank-modal-head"><h3>Why is this job not a fit?</h3></div>
             <div class="rank-modal-job">${esc(job.title || '')}${job.company ? ' · ' + esc(job.company) : ''}</div>
+            <div class="hint">Pick one or more.</div>
             <div class="not-fit-options">
-                ${state.notFitReasonOrder.map(key => `<button type="button" class="not-fit-option ${key === picked ? 'on' : ''}"
-                    data-reason="${esc(key)}" aria-pressed="${key === picked}">${esc(state.notFitReasons[key])}</button>`).join('')}
+                ${state.notFitReasonOrder.map(key => `<button type="button" class="not-fit-option"
+                    data-reason="${esc(key)}"><span class="tick" aria-hidden="true"></span>${esc(state.notFitReasons[key])}</button>`).join('')}
             </div>
             <label>Not a fit Notes <span class="hint-inline">(optional)</span>
                 <textarea id="notFitNotes" rows="3" maxlength="${NOT_FIT_NOTES_MAX}">${esc(notes || '')}</textarea>
@@ -271,16 +284,22 @@ function askNotFitReason(jobId, current, notes) {
         const text = modal.querySelector('#notFitNotes');
         const count = () => { modal.querySelector('#notFitCount').textContent = `${text.value.length} / ${NOT_FIT_NOTES_MAX}`; };
         const refresh = () => {
-            save.disabled = !picked;
-            save.title = picked ? '' : 'Pick a reason first';
+            save.disabled = !picked.size;
+            save.title = picked.size ? '' : 'Pick at least one reason first';
             modal.querySelectorAll('.not-fit-option').forEach(b => {
-                b.classList.toggle('on', b.dataset.reason === picked);
-                b.setAttribute('aria-pressed', b.dataset.reason === picked);
+                const on = picked.has(b.dataset.reason);
+                b.classList.toggle('on', on);
+                b.setAttribute('aria-pressed', on);
+                b.querySelector('.tick').textContent = on ? '✓' : '';
             });
         };
-        modal.querySelectorAll('.not-fit-option').forEach(b => { b.onclick = () => { picked = b.dataset.reason; refresh(); }; });
+        modal.querySelectorAll('.not-fit-option').forEach(b => {
+            b.onclick = () => { picked.has(b.dataset.reason) ? picked.delete(b.dataset.reason) : picked.add(b.dataset.reason); refresh(); };
+        });
         text.oninput = count;
-        save.onclick = () => { if (picked) done({ reason: picked, notes: text.value.trim() }); };
+        save.onclick = () => {
+            if (picked.size) done({ reasons: state.notFitReasonOrder.filter(k => picked.has(k)), notes: text.value.trim() });
+        };
         modal.querySelector('.not-fit-cancel').onclick = () => done(null);
         refresh();
         count();
@@ -290,9 +309,9 @@ function askNotFitReason(jobId, current, notes) {
 }
 
 function notFitTag(job) {
-    const label = state.notFitReasons[job.not_fit_reason];
-    const tip = label ? (job.not_fit_notes ? `Notes: ${job.not_fit_notes}\n\nClick to change the reason or notes`
-                                           : 'Click to change the reason or add notes')
+    const label = notFitLabels(job);
+    const tip = label ? (job.not_fit_notes ? `Notes: ${job.not_fit_notes}\n\nClick to change the reasons or notes`
+                                           : 'Click to change the reasons or add notes')
                       : 'Add why this job is not a fit';
     return `<button type="button" class="badge not-fit-reason ${label ? '' : 'missing'}" title="${esc(tip)}"
         onclick="changeNotFitReason(event, ${job.id})">${label ? 'Why: ' + esc(label) : 'No reason – add one'}${
@@ -473,7 +492,8 @@ function renderNotFitCounts(jobs) {
     const fits = jobs.filter(j => j.status === 'not_a_fit');
     if (state.status !== 'not_a_fit' || !fits.length) { box.classList.add('hidden'); return; }
     const counts = {};
-    fits.forEach(j => { const k = state.notFitReasons[j.not_fit_reason] ? j.not_fit_reason : ''; counts[k] = (counts[k] || 0) + 1; });
+    // A job with several reasons counts under each of them (KAN-50).
+    fits.forEach(j => { const keys = notFitKeys(j); (keys.length ? keys : ['']).forEach(k => { counts[k] = (counts[k] || 0) + 1; }); });
     const parts = state.notFitReasonOrder.filter(k => counts[k]).map(k => `${esc(state.notFitReasons[k])} <b>${counts[k]}</b>`);
     if (counts['']) parts.push(`No reason <b>${counts['']}</b>`);
     box.innerHTML = `<span class="reason-counts-label">Why not a fit:</span> ${parts.join(' · ')}`;
@@ -1246,7 +1266,7 @@ async function openJob(jobId, closeOthers) {
             <button class="small secondary" onclick="changeListingLink(${job.id})" title="${job.apply_link
                 ? 'Point Go to listing at a better page for this job, like the company’s own site'
                 : 'Add the web address of this job’s listing'}">${job.apply_link ? 'Change listing link' : 'Add listing link'}</button>
-            <button class="small secondary" onclick="openTailor(${job.id})" title="Suggest resume changes for this job (within her real experience)">Tailor resume</button>
+            <button class="small secondary" onclick="openTailor(${job.id})" title="Suggest resume changes for this job (within real experience)">Tailor resume</button>
         </div>
         ${jobEditHtml(job)}
         <div class="desc-section"><h4>Description</h4>${descriptionHtml(job)}</div>
@@ -1637,7 +1657,7 @@ async function loadRankStatus() {
     state.rankInfo = await api('/api/ranking');
     const r = state.rankInfo;
     document.getElementById('rankStatus').textContent = !r.profile_ready
-        ? 'Add her resume, then Save. Then click Rank Jobs.'
+        ? 'Add the resume, then Save. Then click Rank Jobs.'
         : r.needs_ai ? `${r.needs_ai} job${r.needs_ai === 1 ? '' : 's'} not read yet for Qualify / Interest: click Rank Jobs.`
                      : `All ${r.count} jobs ranked.`;
     updateRankButton();
@@ -1648,8 +1668,8 @@ function updateRankButton() {
     const r = state.rankInfo;
     if (!r || btn.dataset.busy) return;
     btn.textContent = r.profile_ready && r.needs_ai ? `Rank Jobs (${r.needs_ai} to read)` : 'Rank Jobs';
-    btn.title = !r.profile_ready ? 'Add her resume first (Resume & interests, in the sidebar)'
-        : r.needs_ai ? `${state.matchingAI} reads the ${r.needs_ai} new or changed listing${r.needs_ai === 1 ? '' : 's'} against her resume and interests, then ranks every job`
+    btn.title = !r.profile_ready ? 'Add the resume first (Resume & interests, in the sidebar)'
+        : r.needs_ai ? `${state.matchingAI} reads the ${r.needs_ai} new or changed listing${r.needs_ai === 1 ? '' : 's'} against the resume and interests, then ranks every job`
         : 'Sort every job by overall rank';
 }
 
@@ -1659,7 +1679,7 @@ async function rankButtonClick(button) {
         togglePanel('profilePanel', true);
         document.getElementById('profilePanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
         document.getElementById('pResume').focus();
-        showMessage('Add her resume (and interests) in Resume & interests, click Save, then Rank Jobs.', true);
+        showMessage('Add the resume (and interests) in Resume & interests, click Save, then Rank Jobs.', true);
         return;
     }
     if (r.needs_ai) await scoreJobs(button);
@@ -1754,7 +1774,7 @@ async function showRankSummary(event, jobId, kind) {
     if (kind === 'qualify') {
         body += list('Meets', m.matched, 'ok') + list('Partly', m.partial, 'part') + list('Missing', m.missing, 'miss');
     } else if (m.work_mix) {
-        const labels = { likes: 'Work she likes', ok: 'Fine in small doses', minimal: 'Keep to a minimum', other: 'Not on her lists' };
+        const labels = { likes: 'Work you like', ok: 'Fine in small doses', minimal: 'Keep to a minimum', other: 'Not on your lists' };
         body += '<h4>Mix of work</h4>' + Object.entries(labels).filter(([k]) => m.work_mix[k])
             .map(([k, l]) => `<div class="mix-row"><span>${l}</span><span class="mix-bar"><span class="mix-${k}" style="width:${m.work_mix[k]}%"></span></span><span>${m.work_mix[k]}%</span></div>`).join('');
     }
@@ -2016,7 +2036,7 @@ function dateAddedText(job) {
 function jobDetailsView(job, payNow) {
     const none = '<span class="not-specified">not specified</span>';
     const modes = { remote: 'Remote', hybrid: 'Hybrid', onsite: 'On-site' };
-    const notFitLabel = job.status === 'not_a_fit' ? state.notFitReasons[job.not_fit_reason] : '';
+    const notFitLabel = job.status === 'not_a_fit' ? notFitLabels(job) : '';
     const items = [
         ['Reference Number', esc(job.req_number || '') || none],
         ['Date Posted', esc(shortDate(job.posted_at) || '') || none],
@@ -2445,7 +2465,7 @@ function tailorUnsaved() {
 }
 
 function closeTailor() {
-    if (tailorUnsaved().length && !confirm('Close without saving the boxes she changed? (Boxes she saved are kept.)')) return;
+    if (tailorUnsaved().length && !confirm('Close without saving the changed boxes? (Saved boxes are kept.)')) return;
     tailorModal().classList.add('hidden');
     state.tailor = null;
 }
@@ -2486,7 +2506,7 @@ function tailorHeadActions() {
         ? `<a href="${esc(r.listing)}" target="_blank" rel="noopener">go to listing</a>` : '';
     el.innerHTML = t.preview
         ? `${listing}`
-        : `<a href="#" onclick="askTailorAgain(); return false;" title="Get new suggestions (boxes she saved are kept)">ask again</a>
+        : `<a href="#" onclick="askTailorAgain(); return false;" title="Get new suggestions (saved boxes are kept)">ask again</a>
            ${listing}
            <button type="button" class="tl-btn" onclick="previewTailored(this)">Preview New Resume</button>`;
 }
@@ -2497,7 +2517,7 @@ async function openTailor(jobId, again = false) {
     if (again && old && old.jobId === jobId) {  // keep what she typed
         old.touched.forEach(id => { state.tailor.boxes[id] = old.boxes[id]; state.tailor.touched.add(id); });
     }
-    tailorShell(jobId, `<p class="hint">Reading the listing and her resume… (about a minute${again ? '' : ' the first time'})</p>`);
+    tailorShell(jobId, `<p class="hint">Reading the listing and resume… (about a minute${again ? '' : ' the first time'})</p>`);
     try {
         const r = await api(`/api/jobs/${jobId}/tailor`, { method: 'POST', body: { again } });
         if (!state.tailor || state.tailor.jobId !== jobId) return;  // closed meanwhile
@@ -2549,7 +2569,7 @@ function tailorBoxState(id) {
     const t = state.tailor;
     const saved = t.result.saved[id];
     if (saved === undefined) return { cls: '', note: 'Not in the new resume yet' };
-    if (t.boxes[id] !== undefined && t.boxes[id] !== saved) return { cls: '', note: 'Changed since she saved it: save again to use this text' };
+    if (t.boxes[id] !== undefined && t.boxes[id] !== saved) return { cls: '', note: 'Changed since it was saved: save again to use this text' };
     return { cls: 'saved', note: 'Saved to the new resume · <a href="#" onclick="tailorUnsave(\'' + id + '\'); return false;">take it out</a>' };
 }
 
@@ -2610,7 +2630,7 @@ async function tailorUnsave(id) {
 
 function tailorWarn(words) {
     return words && words.length
-        ? `<div class="tailor-warn">New to her resume: ${words.map(esc).join(', ')}. Keep it only if it's true for her.</div>` : '';
+        ? `<div class="tailor-warn">New to the resume: ${words.map(esc).join(', ')}. Keep it only if it's true.</div>` : '';
 }
 
 function tailorPart(label, colors, inner) {
@@ -2689,11 +2709,11 @@ function renderTailor() {
             ? ` (loaded ${esc(r.source.at)} with "Load resume file…")` : ' (in the profile folder)'}.` : '';
     const jobs = tailorJobsHtml();
     document.getElementById('tailorBody').innerHTML = `
-        <p class="hint">${src} Each box starts with the suggestion: edit it however she likes, then click
-           <b>Save to New Resume</b>. Only saved boxes go into the new resume; her own resume file isn't changed.</p>
+        <p class="hint">${src} Each box starts with the suggestion: edit it as you like, then click
+           <b>Save to New Resume</b>. Only saved boxes go into the new resume; the original resume file isn't changed.</p>
         ${tailorSummaryHtml()}
         ${r.sections.map(tailorSectionHtml).join('')}
-        ${jobs || '<p class="hint">No bullet changes suggested: her bullets already cover what this listing asks for.</p>'}`;
+        ${jobs || '<p class="hint">No bullet changes suggested: the resume’s bullets already cover what this listing asks for.</p>'}`;
 }
 
 async function previewTailored(button) {
@@ -2715,8 +2735,8 @@ function renderTailorPreview() {
     const lines = p.paragraphs.map(x => `<div class="tl-pv-${x.kind}${x.changed ? ' tl-pv-changed' : ''}">${esc(x.text)}</div>`).join('');
     const kw = p.missing.keywords, qs = p.missing.qualifications;
     document.getElementById('tailorBody').innerHTML = `
-        <p class="hint">${p.changes ? `The new resume with her ${p.changes} saved change${p.changes === 1 ? '' : 's'} (highlighted).`
-            : 'Nothing is saved to the new resume yet, so this is her resume as it is.'}
+        <p class="hint">${p.changes ? `The new resume with ${p.changes} saved change${p.changes === 1 ? '' : 's'} (highlighted).`
+            : 'Nothing is saved to the new resume yet, so this is the resume as it is.'}
             ${unsaved ? `<b>${unsaved} box${unsaved === 1 ? ' has' : 'es have'} changes that aren't saved</b> and aren't included.` : ''}</p>
         <div class="tl-preview">${lines}</div>
         <section class="tl-part tl-missing" style="--tl-c: #222; --tl-bg: #fff">
@@ -2752,7 +2772,7 @@ async function downloadTailored(button) {
         link.click();
         link.remove();
         setTimeout(() => URL.revokeObjectURL(link.href), 10000);
-        tailorFlash(`Downloaded ${t.result.file_name} to her Downloads folder.`);
+        tailorFlash(`Downloaded ${t.result.file_name} to the Downloads folder.`);
     } catch (e) {
         tailorFlash(e.message, true);
     } finally {

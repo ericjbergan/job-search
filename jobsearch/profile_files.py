@@ -3,12 +3,12 @@
 profile/Resume.docx (or resume.txt) - her resume.
 profile/interests.txt                - her interest lists, each under a heading with its weight:
 
-    [Work she likes] 100
+    [Work you like] 100
     Requirements gathering
     ...
     [Fine in small doses] 55
     [Keep to a minimum] 0
-    [Not on her lists] 35
+    [Not on your lists] 35
     [Anything else]
 
 The Resume & interests card fills from these when it's empty, and "Load from profile files"
@@ -26,10 +26,12 @@ INTERESTS_NAME = "interests.txt"
 
 # Heading (lower case, words only) -> (profile field for the list, profile field for the weight)
 HEADINGS = {
-    "work she likes": ("likes", "likes_weight"),
+    "work you like": ("likes", "likes_weight"),
+    "work she likes": ("likes", "likes_weight"),  # older heading, still read
     "fine in small doses": ("ok", "ok_weight"),
     "keep to a minimum": ("minimal", "minimal_weight"),
-    "not on her lists": (None, "other_weight"),
+    "not on your lists": (None, "other_weight"),
+    "not on her lists": (None, "other_weight"),  # older heading, still read
     "anything else": ("interests", None),
 }
 

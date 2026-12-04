@@ -9,6 +9,7 @@ import shutil
 import sqlite3
 import subprocess
 import os
+import re
 import tempfile
 import unittest
 import zipfile
@@ -1128,6 +1129,51 @@ class NotFitReasonTests(FreshDbTest):
         reasons = dict(self.client.get("/api/meta").get_json()["not_fit_reasons"])
         self.assertEqual(reasons["no_longer_available"], "Job no longer available")
         self.assertEqual(len(reasons), 5)
+
+    def test_several_reasons(self):
+        """KAN-50: one or more reasons, kept in the list's order, each once."""
+        j = self.patch(status="not_a_fit", not_fit_reason=["qualifications", "location", "location"]).get_json()
+        self.assertEqual(j["not_fit_reason"], "location,qualifications")
+        j = self.patch(not_fit_reason="clearance, no_interest").get_json()   # the comma form works too
+        self.assertEqual(j["not_fit_reason"], "clearance,no_interest")
+        self.assertEqual(self.patch(not_fit_reason=[]).status_code, 400)
+        self.assertEqual(self.patch(not_fit_reason=["location", "maybe"]).status_code, 400)
+        self.assertEqual(db.get_job(self.jid)["not_fit_reason"], "clearance,no_interest")
+        self.assertEqual(self.patch(not_fit_reason="location").get_json()["not_fit_reason"], "location")
+
+
+class NeutralWordingTests(unittest.TestCase):
+    """KAN-51: nothing on screen refers to a specific person ("her resume", "work she likes")."""
+    WORDS = re.compile(r"\b(her|she|hers|herself)\b", re.I)
+
+    def test_page_text(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        found = []
+        for name in ("templates/index.html", "static/app.js"):
+            with open(os.path.join(root, name), encoding="utf-8") as f:
+                for n, line in enumerate(f, 1):
+                    code = re.sub(r"(^|\s)//.*$", "", line)   # comments aren't shown
+                    if self.WORDS.search(code):
+                        found.append(f"{name}:{n}: {line.strip()}")
+        self.assertEqual(found, [])
+
+    def test_server_messages_and_saved_summaries(self):
+        from jobsearch import ranking, tailor
+        for text in (*ranking.MIX_LABELS.values(), ranking._INSTRUCTIONS.split("Write about")[0], tailor.INSTRUCTIONS.split("In every")[0]):
+            self.assertIsNone(self.WORDS.search(text), text)
+        self.assertEqual(ranking._new_wording("Mostly analysis (60% work she likes, 10% not on her lists)"),
+                         "Mostly analysis (60% work you like, 10% not on your lists)")
+
+
+class PageScriptTests(unittest.TestCase):
+    def test_app_js_parses(self):
+        """A stray quote in app.js stops the whole page; node catches it (skipped where node isn't installed)."""
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        try:
+            r = subprocess.run(["node", "--check", os.path.join(root, "static", "app.js")], capture_output=True, text=True)
+        except FileNotFoundError:
+            self.skipTest("node isn't installed")
+        self.assertEqual(r.returncode, 0, r.stderr)
 
 
 class NotFitNotesTests(FreshDbTest):

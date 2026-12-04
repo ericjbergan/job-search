@@ -178,17 +178,17 @@
                 </div>
                 <div class="panel-body">
                     <p class="hint">Used by <b>Rank Jobs</b> (above the job list) to rank every job except Applied, Rejected and
-                        Not a fit. Qualify and Interest are read from the listings only when she clicks Rank Jobs.
+                        Not a fit. Qualify and Interest are read from the listings only when Rank Jobs is clicked.
                         Filled in from the <b>profile</b> folder (Resume.docx, interests.txt) when empty.</p>
-                    <label>Her resume
+                    <label>Resume
                         <textarea id="pResume" rows="5" placeholder="Paste the resume text, or load a Word (.docx) or .txt file"></textarea>
                     </label>
                     <button type="button" class="small secondary" onclick="document.getElementById('pResumeFile').click()">Load resume file…</button>
                     <input type="file" id="pResumeFile" accept=".docx,.txt" class="hidden" onchange="loadResumeFile(this)">
                     <span class="hint" id="pTailorSource"></span>
-                    <p class="hint interests-hint">Her interests, one per line. Rank Jobs estimates what share of each job's
+                    <p class="hint interests-hint">Interests, one per line. Rank Jobs estimates what share of each job's
                         work falls in each list; the number is how much that kind of work counts (0-100).</p>
-                    <label class="weighted">Work she likes <span class="weight-box">counts <input type="number" id="pLikesW" min="0" max="100" step="5"></span>
+                    <label class="weighted">Work you like <span class="weight-box">counts <input type="number" id="pLikesW" min="0" max="100" step="5"></span>
                         <textarea id="pLikes" rows="4" placeholder="e.g. Requirements gathering&#10;Process improvement&#10;Root cause analysis"></textarea>
                     </label>
                     <label class="weighted">Fine in small doses (not the main job) <span class="weight-box">counts <input type="number" id="pOkW" min="0" max="100" step="5"></span>
@@ -197,7 +197,7 @@
                     <label class="weighted">Keep to a minimum <span class="weight-box">counts <input type="number" id="pMinimalW" min="0" max="100" step="5"></span>
                         <textarea id="pMinimal" rows="3" placeholder="e.g. Managing employees&#10;Budgets&#10;Strategic planning"></textarea>
                     </label>
-                    <label class="weighted">Work not on her lists (sales, coding…) <span class="weight-box">counts <input type="number" id="pOtherW" min="0" max="100" step="5"></span></label>
+                    <label class="weighted">Work not on your lists (sales, coding…) <span class="weight-box">counts <input type="number" id="pOtherW" min="0" max="100" step="5"></span></label>
                     <label>Anything else (optional)
                         <textarea id="pInterests" rows="2" placeholder="Industries, kinds of company, things to avoid"></textarea>
                     </label>
@@ -216,7 +216,7 @@
                         <button type="button" class="small secondary" onclick="loadProfileFiles(this)"
                                 title="Replace what's here with profile/Resume.docx and profile/interests.txt">Load from profile files</button>
                     </div>
-                    <span class="hint" id="pPrivacyHint">Rank Jobs sends the resume (without her name, address, phone, email or web links), interests and each listing to the AI.</span>
+                    <span class="hint" id="pPrivacyHint">Rank Jobs sends the resume (without the name, address, phone, email or web links), interests and each listing to the AI.</span>
                     <div id="rankStatus" class="hint"></div>
                 </div>
             </section>
@@ -241,7 +241,7 @@
                 <div class="add-job-buttons">
                     <button class="add-btn" id="addJobToggle" onclick="toggleAddJob()" title="Add a job from its listing link">+ Add Job</button>
                     <button class="small secondary" onclick="document.getElementById('sheetFile').click()"
-                            title="Add or update jobs from her Job Hunt spreadsheet (.xlsx)">Import spreadsheet…</button>
+                            title="Add or update jobs from the Job Hunt spreadsheet (.xlsx)">Import spreadsheet…</button>
                     <input type="file" id="sheetFile" accept=".xlsx" class="hidden" onchange="importSpreadsheet(this)">
                 </div>
                 <div id="addJobPanel" class="panel hidden">

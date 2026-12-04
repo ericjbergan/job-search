@@ -155,7 +155,7 @@ def _document(data):
     except (zipfile.BadZipFile, KeyError, UnicodeDecodeError):
         raise TailorError("The resume file isn't a Word (.docx) file that can be edited")
     if "txbxContent" in xml:
-        raise TailorError("Her resume uses text boxes, which Tailor resume can't edit safely")
+        raise TailorError("This resume uses text boxes, which Tailor resume can't edit safely")
     return xml
 
 
@@ -284,7 +284,7 @@ def resume_data():
         return base64.b64decode(kept["data"])
     path = profile_files.resume_path()
     if not path or not path.lower().endswith(".docx"):
-        raise TailorError("Tailor resume needs her resume as a Word (.docx) file. "
+        raise TailorError("Tailor resume needs the resume as a Word (.docx) file. "
                           "Load one with \"Load resume file…\" in Resume & interests.")
     with open(path, "rb") as f:
         return f.read()
@@ -478,28 +478,30 @@ def check_answer(answer, paras, resume_text, listing):
 
 # --- asking the AI ----------------------------------------------------------------------------------
 
-INSTRUCTIONS = """You help a job seeker tailor her resume to one job listing, so it gets past an applicant
-tracking system (ATS) and shows how she meets the listing's qualifications. You get her resume as numbered
-paragraphs marked [summary] (her professional summary), [bullet] (a bullet under a job; the job is in
-parentheses) or [fixed], her skills sections as lists of items, and the listing.
+INSTRUCTIONS = """You help a job seeker tailor a resume to one job listing, so it gets past an applicant
+tracking system (ATS) and shows how the resume meets the listing's qualifications. You get the resume as numbered
+paragraphs marked [summary] (the professional summary), [bullet] (a bullet under a job; the job is in
+parentheses) or [fixed], its skills sections as lists of items, and the listing.
 
 1. KEYWORDS: the keywords an ATS would scan this listing for (skills, tools, methods, deliverables,
-   certifications, domain terms) that her resume does NOT already contain. Use the listing's exact wording,
+   certifications, domain terms) that the resume does NOT already contain. Use the listing's exact wording,
    1 to 4 words each, most important first, at most 20.
 2. QUALIFICATIONS: the listing's requirements and qualifications, each copied word for word from the listing
-   as one full sentence or bullet, most important first, at most 15. For each, say whether her current
+   as one full sentence or bullet, most important first, at most 15. For each, say whether the current
    resume already shows it ("on_resume": true or false).
-3. SUMMARY: rewrite her [summary] paragraph for this job: keep what's true of her, bring forward what this
+3. SUMMARY: rewrite the [summary] paragraph for this job: keep what's true, bring forward what this
    listing values, and work in keywords where they fit naturally. In "why", summarize what you changed and why.
 4. SKILLS SECTIONS: for each skills section, the item list you'd suggest for this job: most relevant first,
    with items the listing asks for added (short, in the listing's wording) and items that don't help for this
    job left out. In "why", summarize any other changes, such as why the order changed.
-5. BULLETS: pick the [bullet] paragraphs that could show a missing keyword or a qualification her resume
-   doesn't show yet, and rewrite each one, changing only what's needed and keeping what she did and about the
+5. BULLETS: pick the [bullet] paragraphs that could show a missing keyword or a qualification the resume
+   doesn't show yet, and rewrite each one, changing only what's needed and keeping the work described and about the
    same length. For each, list the keywords from 1 that it now includes and the qualifications from 2 (copied
    exactly as you wrote them there) that it addresses. At most 15 bullets, only where a change helps.
-Choose places that already describe related work; she decides whether each change is true for her. Never
-change employers, job titles, dates, her name or contact details, and never invent numbers.
+Choose places that already describe related work; the job seeker decides whether each change is true. Never
+change employers, job titles, dates, the name or contact details, and never invent numbers.
+In every "why", write about the resume, never about a person: no "he", "she", "her" or "his" (e.g. "Resume shows SQL",
+not "She has SQL").
 Return JSON:
 {"keywords": ["..."],
  "qualifications": [{"text": "<copied from the listing>", "on_resume": false}],
@@ -588,14 +590,14 @@ def save_box(job, target, text):
     Returns all her saved boxes for this job."""
     places = targets(read_paragraphs(resume_data()))
     if target not in places:
-        raise TailorError("That part of her resume isn't one Tailor resume can change")
+        raise TailorError("That part of the resume isn't one Tailor resume can change")
     saved = _saved(job["id"])
     boxes = dict(saved.get("boxes") or {})
     if text is None:
         boxes.pop(target, None)
     else:
         if not isinstance(text, str) or not text.strip():
-            raise TailorError("The box is empty. Put the text she wants in it, then save.")
+            raise TailorError("The box is empty. Put the text you want in it, then save.")
         if places[target]["kind"] == "section":
             if not box_items(text):
                 raise TailorError("The box has no items. Put one item per line, then save.")

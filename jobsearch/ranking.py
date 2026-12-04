@@ -43,35 +43,45 @@ _YEARLY = {"YEAR": 1, "MONTH": 12, "WEEK": 52, "DAY": 260, "HOUR": 2080}
 # and the interests score is the weighted mix (so the weighting is set here or by her, not by the AI).
 # These are the defaults; her own weights (profile/interests.txt or the card) replace them.
 MIX_VALUES = {"likes": 100, "ok": 55, "minimal": 0, "other": 35}
-MIX_LABELS = {"likes": "work she likes", "ok": "fine in small doses", "minimal": "keep to a minimum",
-              "other": "not on her lists"}
+MIX_LABELS = {"likes": "work you like", "ok": "fine in small doses", "minimal": "keep to a minimum",
+              "other": "not on your lists"}
+# Summaries saved before KAN-51 have the old labels in their text: shown with the new ones.
+_OLD_MIX_WORDING = (("work she likes", "work you like"), ("not on her lists", "not on your lists"))
 # When she also wrote "anything else" (industries, things to avoid), it counts this much.
 OTHER_PREFS_WEIGHT = 0.2
 
-_INSTRUCTIONS = """You help a job seeker judge how well a job listing fits her. You get her resume, her
+_INSTRUCTIONS = """You help a job seeker judge how well a job listing fits. You get the resume, the
 interests, and the listing. Respond with JSON only:
 {"skills": {"score": 0, "matched": [], "partial": [], "missing": [], "reason": ""},
  "interests": {"likes": 0, "ok": 0, "minimal": 0, "other": 0, "prefs_score": null, "reason": ""}}
 
-skills.score (0-100): how well her experience, skills, tools, certifications and education meet the
+skills.score (0-100): how well the resume's experience, skills, tools, certifications and education meet the
 listing's qualifications. Required qualifications count more than preferred ones.
   90-100 meets nearly all required and most preferred; 70-89 meets most required;
   50-69 meets about half; 30-49 misses several required; below 30 misses most required.
-skills.matched / partial / missing: the listing's qualifications she meets, partly meets, or lacks,
+skills.matched / partial / missing: the listing's qualifications the resume meets, partly meets, or lacks,
 as short phrases (up to 8 each). Judge only from what the resume actually says (read it carefully:
 a tool or skill named anywhere in the resume counts as met).
 skills.reason: one plain sentence.
 
-interests: estimate how the job's day-to-day work divides among her lists, as percentages that add up
-to 100: "likes" (work she likes), "ok" (fine as a smaller part of the job), "minimal" (work she wants
-kept to a minimum), "other" (work on none of her lists, e.g. sales or coding). Judge from the
+interests: estimate how the job's day-to-day work divides among the interest lists, as percentages that add up
+to 100: "likes" (work the job seeker likes), "ok" (fine as a smaller part of the job), "minimal" (work to
+keep to a minimum), "other" (work on none of the lists, e.g. sales or coding). Judge from the
 responsibilities and the job title: a role that is mainly product owner, project manager, people
 manager or strategy work puts most of its share in those lists, even if it mentions analysis.
-interests.prefs_score (0-100, or null if she wrote nothing under OTHER PREFERENCES): how well the job
-fits those other preferences. interests.reason: one plain sentence naming the main kinds of work."""
+interests.prefs_score (0-100, or null if nothing is written under OTHER PREFERENCES): how well the job
+fits those other preferences. interests.reason: one plain sentence naming the main kinds of work.
+Write about the resume, never about a person: no "he", "she", "her" or "his" (e.g. "Resume shows SQL",
+not "She has SQL")."""
 
 
 # --- the AI part (skills, interests) ------------------------------------------------------
+
+def _new_wording(text):
+    for old, new in _OLD_MIX_WORDING:
+        text = text.replace(old, new)
+    return text
+
 
 def _clean_text(text):
     return re.sub(r"\n{3,}", "\n\n", (text or "").strip())[:MAX_TEXT]
@@ -200,8 +210,8 @@ def _phrases(items):
 
 def read_match(profile, description):
     """Ask the AI how a listing matches her resume and interests. -> (skills, interests, details)"""
-    text = (f"=== HER RESUME\n{resume_for_ai(profile['resume'])[:MAX_TEXT]}\n\n"
-            f"=== HER INTERESTS\n{_interests_text(profile)}\n\n"
+    text = (f"=== RESUME\n{resume_for_ai(profile['resume'])[:MAX_TEXT]}\n\n"
+            f"=== INTERESTS\n{_interests_text(profile)}\n\n"
             f"=== JOB LISTING\n{_clean_text(description)}")
     reply = ai.json_answer(_INSTRUCTIONS, text, task="matching")
     data = json.loads(ai.first_json_object(reply) or "{}")
@@ -240,7 +250,7 @@ def score_pending(limit=6, workers=3):
     jobs = rankable_jobs()
     profile, todo = jobs_needing_ai(jobs)
     if not profile["resume"]:
-        raise ai.AIError("Add her resume first (Resume & interests, in the sidebar)")
+        raise ai.AIError("Add the resume first (Resume & interests, in the sidebar)")
     batch, errors = todo[:limit], []
 
     def one(job):
@@ -361,7 +371,7 @@ def rank():
                 score = m[ai_field]
                 if name == "interest" and d.get("work_mix"):  # her current weights, no new AI call
                     score = interest_score(d["work_mix"], d.get("prefs_score"), profile)
-                parts[name] = {"score": score, "reason": d.get(reason_key) or "", "source": "auto"}
+                parts[name] = {"score": score, "reason": _new_wording(d.get(reason_key) or ""), "source": "auto"}
             else:
                 parts[name] = {"score": None, "reason": _missing_reason(name, j, profile), "source": "missing"}
         ratings = {"salary": salary_rating(j),
@@ -429,9 +439,9 @@ def criteria_weights(profile):
 
 def _missing_reason(name, job, profile):
     if not profile["resume"]:
-        return "Add her resume to rank this"
+        return "Add the resume to rank this"
     if name == "interest" and not has_interests(profile):
-        return "Add her interests to rank this"
+        return "Add the interests to rank this"
     if len(job.get("description") or "") < 200:
         return "No description yet (try Reload from listing)"
     return "Not ranked yet (click Rank Jobs)"

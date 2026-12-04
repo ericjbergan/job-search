@@ -527,3 +527,8 @@ button.not-fit-option.on { border-color: #1f3a5f; font-weight: 600; }
 .applied-box { max-width: 720px; }
 .applied-box .edit-grid { margin: 8px 0; }
 .applied-box textarea, .applied-box input:not([type=checkbox]) { width: 100%; }
+
+/* Several Not a fit reasons (KAN-50): a tick box on each reason button. */
+button.not-fit-option .tick { display: inline-block; width: 1.1em; height: 1.1em; margin-right: 8px; border: 1px solid #99a; border-radius: 3px; text-align: center; line-height: 1.1em; font-size: 12px; vertical-align: -2px; }
+button.not-fit-option.on { background: #eef3fb; }
+button.not-fit-option.on .tick { background: #1f3a5f; border-color: #1f3a5f; color: #fff; }
