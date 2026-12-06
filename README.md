@@ -7,10 +7,10 @@ A small Flask app for running job searches on demand and tracking the results in
 - **Starter data:** a brand-new database is loaded once from `seed/seed.json` — 56 Columbus-area companies (priority, Glassdoor rating, notes) and two saved Business Analyst searches.
 - **Benefits:** each job shows the benefits its posting mentions (401(k) match, PTO days, pension, bonus, tuition, parental leave...). A **Benefits** panel — from any job, even if its company isn't saved, or from the company list — holds Retirement / Sick & PTO / Commute / Bonus scores on the spreadsheet's 1-4 scales plus notes. **Look up benefits** (needs `OPENAI_API_KEY`) follows "benefits" links from the listing and careers site and has ChatGPT pull out facts, keeping each one's quote and source; quotes are checked against the page. When no page can be found it uses ChatGPT web search instead (marked "verify"). Suggested scores never overwrite the ones you've entered.
 - **Tracking:** every job gets a status (new, interested, applied, interviewing, offer, rejected, not a fit) and notes. Re-running a search never overwrites them.
-  Marking a job **Not a fit** asks why (location, clearance, no interest, qualifications, no longer available):
+  Marking a job **Not a fit** asks why (Location, Government Clearance, Interest, Qualifications, No longer available):
   pick one or more. Cancel leaves the status as it was. Optional **Not a fit Notes** (up to 500 characters, one box
-  however many reasons) go under the reasons, then Save. The reasons show as one tag on the card ("Why: Location is
-  an issue, Lack of Qualifications"; hover for the notes; ✎ means it has some), and clicking it changes the reasons
+  however many reasons) go under the reasons, then Save. The reasons show as one tag on the card ("Why: Location,
+  Qualifications"; hover for the notes; ✎ means it has some), and clicking it changes the reasons
   or notes, or adds reasons to jobs marked before reasons existed. The Not a fit tab shows how many jobs have each
   reason; a job with several counts under each.
 - **An open job** shows, in order: the posting's benefits, the status and listing buttons, **Job Posting Details**

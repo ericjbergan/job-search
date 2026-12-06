@@ -216,13 +216,14 @@ MIN_DESCRIPTION = 200
 EDITABLE_JOB_FIELDS = ("status", "notes", "interest_level", "not_fit_reason", "not_fit_notes", *APPLICATION_FIELDS)
 NOT_FIT_NOTES_MAX = 500
 # Why a job is Not a fit (KAN-40): key -> label. At least one is required when a job is marked Not a fit;
-# several are stored comma-separated in this order (KAN-50).
+# several are stored comma-separated in this order (KAN-50). Labels kept short so several fit on a card (KAN-52);
+# the keys are what's saved, so changing a label never touches saved jobs.
 NOT_FIT_REASONS = {
-    "location": "Location is an issue",
-    "clearance": "Current Government clearance required",
-    "no_interest": "No interest",
-    "qualifications": "Lack of Qualifications",
-    "no_longer_available": "Job no longer available",
+    "location": "Location",
+    "clearance": "Government Clearance",
+    "no_interest": "Interest",
+    "qualifications": "Qualifications",
+    "no_longer_available": "No longer available",
 }
 # How much she wants a job she's marked Interested or Applied.
 INTEREST_LEVELS = ("high", "medium", "low")

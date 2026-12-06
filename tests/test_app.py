@@ -1127,7 +1127,7 @@ class NotFitReasonTests(FreshDbTest):
         self.assertIsNone(db.list_jobs()[0]["not_fit_reason"])
         self.assertEqual(self.patch(not_fit_reason="no_interest").get_json()["not_fit_reason"], "no_interest")
         reasons = dict(self.client.get("/api/meta").get_json()["not_fit_reasons"])
-        self.assertEqual(reasons["no_longer_available"], "Job no longer available")
+        self.assertEqual(reasons["no_longer_available"], "No longer available")
         self.assertEqual(len(reasons), 5)
 
     def test_several_reasons(self):
@@ -1140,6 +1140,14 @@ class NotFitReasonTests(FreshDbTest):
         self.assertEqual(self.patch(not_fit_reason=["location", "maybe"]).status_code, 400)
         self.assertEqual(db.get_job(self.jid)["not_fit_reason"], "clearance,no_interest")
         self.assertEqual(self.patch(not_fit_reason="location").get_json()["not_fit_reason"], "location")
+
+    def test_short_labels(self):
+        """KAN-52: the short labels, in order, sent to the page; the saved keys are unchanged."""
+        self.assertEqual(list(db.NOT_FIT_REASONS.items()), [
+            ("location", "Location"), ("clearance", "Government Clearance"), ("no_interest", "Interest"),
+            ("qualifications", "Qualifications"), ("no_longer_available", "No longer available")])
+        meta = self.client.get("/api/meta").get_json()
+        self.assertEqual(meta["not_fit_reasons"], [list(p) for p in db.NOT_FIT_REASONS.items()])
 
 
 class NeutralWordingTests(unittest.TestCase):
