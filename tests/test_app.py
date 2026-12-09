@@ -1068,6 +1068,21 @@ class EditJobDetailsTests(FreshDbTest):
         self.assertEqual((j["req_number"], j["salary_min"], j["work_mode"]), ("R-78", 90000, "remote"))
         self.assertEqual((j["location"], j["posted_at"][:10]), ("Dublin, OH", "2026-11-15"))
 
+    def test_header_edits_survive_recheck(self):
+        """KAN-53: title, company, location and where it was found can be corrected; a re-check keeps them."""
+        j = self.patch(title="  Senior BA ", company="Acme Corp", location="Remote, US", found_where="Indeed").get_json()
+        self.assertEqual((j["title"], j["company"], j["location"], j["found_where"]),
+                         ("Senior BA", "Acme Corp", "Remote, US", "Indeed"))
+        self.assertTrue({"title", "company", "location"} <= set(json.loads(j["edited_fields"])))
+        db.save_results([self.SITE])   # the site still has the old header
+        j = db.get_job(self.jid)
+        self.assertEqual((j["title"], j["company"], j["location"]), ("Senior BA", "Acme Corp", "Remote, US"))
+        self.assertEqual(len(db.list_jobs()), 1)
+        self.assertEqual(self.patch(title="  ").status_code, 400)
+        self.assertEqual(self.patch(found_where="x" * 51).status_code, 400)
+        j = self.patch(company="", found_where="").get_json()
+        self.assertEqual((j["company"], j["found_where"]), (None, None))
+
     def test_clearing_pay_and_unknown_work_style(self):
         j = self.patch(pay="", work_mode="").get_json()
         self.assertEqual((j["salary_min"], j["salary_text"], j["work_mode"], j["is_remote"]), (None, None, None, 0))

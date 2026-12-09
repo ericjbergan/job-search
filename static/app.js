@@ -1976,7 +1976,7 @@ async function saveJobCompany(event, jobId) {
 
 // Listing details (filled in from the site, editable) and her own application fields.
 // Listing fields are sent only when changed, so ones she hasn't touched keep updating from the site.
-const LISTING_FIELDS = ['req_number', 'pay', 'work_mode', 'location', 'posted_at', 'closes_at', 'description'];
+const LISTING_FIELDS = ['title', 'company', 'req_number', 'pay', 'work_mode', 'location', 'posted_at', 'closes_at', 'description'];
 
 function jobEditHtml(job) {
     const id = job.id, v = k => esc(job[k] || '');
@@ -1986,7 +1986,8 @@ function jobEditHtml(job) {
     const edited = JSON.parse(job.edited_fields || '[]');
     const mark = k => edited.includes(k) ? ' <span class="edited" title="You changed this; checks won’t overwrite it">edited</span>' : '';
     const field = (k, label, input) => `<label>${label}${mark(k)} ${input}</label>`;
-    const initial = { req_number: job.req_number || '', pay: payNow || '', work_mode: job.work_mode || '',
+    const initial = { title: job.title || '', company: job.company || '',
+                      req_number: job.req_number || '', pay: payNow || '', work_mode: job.work_mode || '',
                       location: job.location || '', posted_at: (job.posted_at || '').slice(0, 10), closes_at: closeDay,
                       description: job.description || '' };
     return `
@@ -1998,6 +1999,11 @@ function jobEditHtml(job) {
             ${jobDetailsView(job, payNow)}
             <div class="edit-form">
             <div class="edit-grid">
+                ${field('title', 'Job Title', `<input id="e-title-${id}" maxlength="300" value="${v('title')}" required>`)}
+                ${field('company', 'Company', `<input id="e-company-${id}" maxlength="200" value="${v('company')}">`)}
+                ${field('location', 'Location', `<input id="e-location-${id}" maxlength="200" value="${v('location')}">`)}
+                <label>Where did you find this job? <input id="e-found_where-${id}" maxlength="50" value="${v('found_where')}"
+                    placeholder="e.g. LinkedIn alert, Indeed, friend's referral"></label>
                 ${field('req_number', 'Reference Number', `<input id="e-req_number-${id}" maxlength="100" value="${v('req_number')}">`)}
                 ${field('posted_at', 'Date Posted', `<input type="date" id="e-posted_at-${id}" value="${day(job.posted_at)}">`)}
                 ${field('closes_at', 'Closing Date', `<input type="date" id="e-closes_at-${id}" value="${esc(closeDay)}" title="Optional: the last day to apply, when the listing gives one">`)}
@@ -2006,7 +2012,6 @@ function jobEditHtml(job) {
                     ${[['', 'Unknown'], ['remote', 'Remote'], ['hybrid', 'Hybrid'], ['onsite', 'On-site']].map(([val, label]) =>
                         `<option value="${val}" ${(job.work_mode || '') === val ? 'selected' : ''}>${label}</option>`).join('')}
                 </select>`)}
-                ${field('location', 'Location', `<input id="e-location-${id}" maxlength="200" value="${v('location')}">`)}
                 ${field('description', 'Description', `<textarea id="e-description-${id}" class="desc-edit" rows="8">${v('description')}</textarea>`).replace('<label>', '<label class="wide">')}
                 <label class="wide">Notes <textarea id="e-notes-${id}">${v('notes')}</textarea></label>
             </div>
@@ -2059,7 +2064,12 @@ function setEditing(elementId, editing) {
 async function saveJobDetails(jobId) {
     const el = name => document.getElementById(`e-${name}-${jobId}`);
     const initial = JSON.parse(document.getElementById(`edit-${jobId}`).dataset.initial);
-    const body = { notes: el('notes').value };
+    if (!el('title').value.trim()) {
+        showMessage("The job title can't be blank.", true);
+        el('title').focus();
+        return;
+    }
+    const body = { notes: el('notes').value, found_where: el('found_where').value };
     // Only send listing fields she changed (spacing and line endings don't count as a change).
     const same = (a, b) => String(a).replace(/\s+/g, ' ').trim() === String(b).replace(/\s+/g, ' ').trim();
     LISTING_FIELDS.forEach(n => { if (!same(el(n).value, initial[n])) body[n] = el(n).value; });

@@ -195,10 +195,13 @@ APPLICATION_FIELDS = {
     "listing_copy_location": ("text", 200),
     "application_notes": ("text", None),
     "interview_notes": ("text", None),
+    "found_where": ("text", 50),   # editable from the job's Edit (KAN-53); first set when added by hand
 }
 # Listing details she can correct. Once edited, a re-check or search won't overwrite them:
 # edit name -> the columns the listing would otherwise refresh.
 LISTING_EDITS = {
+    "title": ("title",),       # the job's header (KAN-53)
+    "company": ("company",),
     "req_number": ("req_number",),
     "pay": ("salary_min", "salary_max", "salary_period", "salary_text"),
     "work_mode": ("work_mode", "work_mode_source", "is_remote"),
@@ -1238,6 +1241,13 @@ def _clean_value(name, kind, limit, value):
 
 def _listing_edit_columns(name, value):
     """Turn one listing-detail edit into column values."""
+    if name == "title":
+        title = _clean_value("job title", "text", 300, value)
+        if not title:
+            raise ValueError("The job title can't be blank")
+        return {"title": title}
+    if name == "company":
+        return {"company": _clean_value("company", "text", 200, value)}
     if name == "req_number":
         return {"req_number": _clean_value("reference number", "text", 100, value)}
     if name == "location":
