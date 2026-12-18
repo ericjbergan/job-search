@@ -36,7 +36,9 @@ NO_INFO = {"retirement_score": 2, "pto_score": 2, "bonus_score": 2}  # the sprea
 NEAR_MILES = 25          # about a 30-minute drive
 SKIP_STATUSES = ("applied", "rejected", "not_a_fit")
 MAX_TEXT = 15000
-PROMPT_VERSION = "2"
+# Bumped when the AI is asked for something new, so Rank Jobs reads every ranked listing again once.
+# 3: every qualification and every job summary point, for the Insights windows (KAN-57).
+PROMPT_VERSION = "3"
 _YEARLY = {"YEAR": 1, "MONTH": 12, "WEEK": 52, "DAY": 260, "HOUR": 2080}
 
 # Her interests come in three lists. The AI estimates what share of a job's work falls in each,
@@ -52,17 +54,19 @@ OTHER_PREFS_WEIGHT = 0.2
 
 _INSTRUCTIONS = """You help a job seeker judge how well a job listing fits. You get the resume, the
 interests, and the listing. Respond with JSON only:
-{"skills": {"score": 0, "matched": [], "partial": [], "missing": [], "reason": ""},
- "interests": {"likes": 0, "ok": 0, "minimal": 0, "other": 0, "prefs_score": null, "reason": ""}}
+{"skills": {"score": 0, "qualifications": [{"text": "", "match": "full"}]},
+ "interests": {"likes": 0, "ok": 0, "minimal": 0, "other": 0, "prefs_score": null,
+               "points": [{"text": "", "level": "likes"}]}}
 
 skills.score (0-100): how well the resume's experience, skills, tools, certifications and education meet the
 listing's qualifications. Required qualifications count more than preferred ones.
   90-100 meets nearly all required and most preferred; 70-89 meets most required;
   50-69 meets about half; 30-49 misses several required; below 30 misses most required.
-skills.matched / partial / missing: the listing's qualifications the resume meets, partly meets, or lacks,
-as short phrases (up to 8 each). Judge only from what the resume actually says (read it carefully:
-a tool or skill named anywhere in the resume counts as met).
-skills.reason: one plain sentence.
+skills.qualifications: EVERY qualification the listing asks for (required and preferred: experience,
+skills, tools, certifications, education, clearances), in the listing's order, up to 30, each as a short
+phrase in the listing's words. "match" is "full" (the resume clearly shows it), "partial" (the resume shows
+something related, or less than asked) or "none". Judge only from what the resume actually says (read it
+carefully: a tool or skill named anywhere in the resume counts as met).
 
 interests: estimate how the job's day-to-day work divides among the interest lists, as percentages that add up
 to 100: "likes" (work the job seeker likes), "ok" (fine as a smaller part of the job), "minimal" (work to
@@ -70,7 +74,11 @@ keep to a minimum), "other" (work on none of the lists, e.g. sales or coding). J
 responsibilities and the job title: a role that is mainly product owner, project manager, people
 manager or strategy work puts most of its share in those lists, even if it mentions analysis.
 interests.prefs_score (0-100, or null if nothing is written under OTHER PREFERENCES): how well the job
-fits those other preferences. interests.reason: one plain sentence naming the main kinds of work.
+fits those other preferences.
+interests.points: EVERY job summary point in the listing: each responsibility or duty describing the
+day-to-day work (not the qualifications or benefits), in the listing's order, up to 30, each as a short phrase
+in the listing's words. "level" is the interest list the point falls under: "likes", "ok" or "minimal", or
+"none" when it is on none of those three lists.
 Write about the resume, never about a person: no "he", "she", "her" or "his" (e.g. "Resume shows SQL",
 not "She has SQL")."""
 
@@ -204,8 +212,36 @@ def _score(value):
         return None
 
 
-def _phrases(items):
-    return [" ".join(str(x).split())[:120] for x in (items or []) if str(x).strip()][:8]
+def _phrases(items, limit=8):
+    return [" ".join(str(x).split())[:160] for x in (items or []) if str(x).strip()][:limit]
+
+
+MAX_INSIGHTS = 30
+QUAL_MATCHES = ("full", "partial", "none")
+POINT_LEVELS = ("likes", "ok", "minimal", "none")
+
+
+def _insight_items(items, key, allowed):
+    """[{"text", key}] from the AI's list: text tidied, unknown values -> the last allowed one ("none")."""
+    out = []
+    for item in items if isinstance(items, list) else []:
+        if not isinstance(item, dict):
+            continue
+        text = " ".join(str(item.get("text") or "").split())[:160]
+        if text:
+            value = str(item.get(key) or "").strip().lower()
+            out.append({"text": text, key: value if value in allowed else allowed[-1]})
+    return out[:MAX_INSIGHTS]
+
+
+def qualifications_from(skills):
+    """Every qualification with how well the resume meets it. Older replies (and saved details) have only the
+    matched / partial / missing lists: those are turned into the same shape."""
+    quals = _insight_items(skills.get("qualifications"), "match", QUAL_MATCHES)
+    if quals:
+        return quals
+    return [{"text": t, "match": m} for key, m in (("matched", "full"), ("partial", "partial"), ("missing", "none"))
+            for t in _phrases(skills.get(key), MAX_INSIGHTS)]
 
 
 def read_match(profile, description):
@@ -217,13 +253,14 @@ def read_match(profile, description):
     data = json.loads(ai.first_json_object(reply) or "{}")
     s, i = data.get("skills") or {}, data.get("interests") or {}
     interests, mix = interests_from_mix(i, profile) if has_interests(profile) else (None, None)
-    reason = str(i.get("reason") or "").strip()
-    if mix:
-        parts = [f"{mix[k]}% {MIX_LABELS[k]}" for k in ("likes", "ok", "minimal", "other") if mix[k]]
-        reason = f"{reason} ({', '.join(parts)})" if reason else ", ".join(parts)
-    details = {"matched": _phrases(s.get("matched")), "partial": _phrases(s.get("partial")),
-               "missing": _phrases(s.get("missing")), "skills_reason": str(s.get("reason") or "")[:300],
-               "interests_reason": reason[:400], "work_mix": mix, "prefs_score": _score(i.get("prefs_score"))}
+    quals = qualifications_from(s)
+    # The Insights windows replace the one-sentence reasons (KAN-57); the three lists stay for Tailor resume.
+    details = {"qualifications": quals,
+               "matched": [q["text"] for q in quals if q["match"] == "full"],
+               "partial": [q["text"] for q in quals if q["match"] == "partial"],
+               "missing": [q["text"] for q in quals if q["match"] == "none"],
+               "interest_points": _insight_items(i.get("points"), "level", POINT_LEVELS),
+               "work_mix": mix, "prefs_score": _score(i.get("prefs_score"))}
     return _score(s.get("score")), interests, details
 
 
@@ -385,6 +422,8 @@ def rank():
         out[j["id"]] = {
             "parts": parts,
             "matched": d.get("matched", []), "partial": d.get("partial", []), "missing": d.get("missing", []),
+            "qualifications": qualifications_from(d) if m else [],
+            "interest_points": d.get("interest_points"),   # None: read before KAN-57, Rank Jobs again
             "work_mix": d.get("work_mix"),
             "needs_ai": j["id"] in stale_ids,
         }

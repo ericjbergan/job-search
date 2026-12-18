@@ -106,7 +106,7 @@ const WORK_MODE_LABELS = { remote: 'Remote', hybrid: 'Hybrid', onsite: 'On-site'
 function workModeBlock(job) {
     const mode = job.work_mode || 'unknown';
     const guessed = job.work_mode && job.work_mode_source === 'description';
-    const tip = !job.work_mode ? 'Not stated on the listing' : guessed ? 'Mentioned in the description; check the listing to confirm' : 'Listed on the posting';
+    const tip = !job.work_mode ? 'Work style not stated on the listing: check it, then set it with Edit under Job Posting Details' : guessed ? 'Mentioned in the description; check the listing to confirm' : 'Listed on the posting';
     const label = WORK_MODE_LABELS[mode] || 'Unknown';
     return `<div class="work-mode ${esc(mode)}" title="${tip}">${esc(label)}${guessed ? '?' : ''}</div>` +
         (mode === 'remote' ? '' : `<div class="job-location">${esc(job.location || 'Location not listed')}</div>`);
@@ -1595,7 +1595,7 @@ function rankColumn(job) {
     const num = n => (n === null || n === undefined) ? '–' : n;
     const link = (kind, label, value) => value === null || value === undefined
         ? `<span class="rank-label">${label}</span>: ${num(value)}`
-        : `<a class="rank-link" title="Why? (${label} Rank Summary)" onclick="showRankSummary(event, ${job.id}, '${kind}')">${label}</a>: ${value}`;
+        : `<a class="rank-link" title="${INSIGHTS_TITLES[kind]}" onclick="showRankSummary(event, ${job.id}, '${kind}')">${label}</a>: ${value}`;
     return `
         <div class="job-ranks" title="Rank 1 = best fit">
             <div>Overall: ${num(r.overall)}</div>
@@ -1759,26 +1759,54 @@ async function scoreJobs(button) {
     }
 }
 
-// The Qualify / Interest Rank Summary (clicking the label on a job card).
+// Qualification Insights / Interest Insights (KAN-57): opened from the Qualify / Interest label on a job card
+// or the links in an opened job's Ranking. Every qualification in the listing with how well the resume meets it,
+// or every job summary point with which interest list it falls under.
+const INSIGHTS_TITLES = { qualify: 'Qualification Insights', interest: 'Interest Insights' };
+const QUAL_MATCH_LABELS = { full: 'Full match', partial: 'Partial Match', none: 'No match' };
+const POINT_LEVEL_LABELS = { likes: 'Work you like', ok: 'Fine in small doses (not the main job)',
+                             minimal: 'Keep to a minimum', none: 'No Interest Level found' };
+
+function insightsRows(items, key, labels) {
+    return `<ul class="insights">${items.map(item => `<li>
+        <span class="insight-tag ${esc(key)}-${esc(item[key])}">${esc(labels[item[key]] || item[key])}</span>
+        <span class="insight-text">${esc(item.text)}</span></li>`).join('')}</ul>`;
+}
+
+function insightsCounts(items, key, labels) {
+    return Object.keys(labels).map(k => [k, items.filter(i => i[key] === k).length]).filter(([, n]) => n)
+        .map(([k, n]) => `<span class="insight-tag ${esc(key)}-${k}">${n} ${esc(labels[k])}</span>`).join(' ');
+}
+
 async function showRankSummary(event, jobId, kind) {
     event.stopPropagation();
     const m = await api(`/api/jobs/${jobId}/match`);
     if (!m) return;
     const job = (state.listedJobs || []).find(j => j.id === jobId) || {};
     const part = m.parts[kind];
-    const list = (title, items, cls) => items && items.length
-        ? `<h4>${title}</h4><div>${items.map(i => `<span class="chip-s ${cls}">${esc(i)}</span>`).join('')}</div>` : '';
     let body = `<p class="rank-line"><b>${part.rank ? `Rank ${part.rank} of ${part.of}` : 'Not ranked yet'}</b>`
-        + (part.score !== null ? ` · score ${Math.round(part.score)}/100` : '') + (part.source === 'yours' ? ' (your score)' : '') + '</p>'
-        + `<p>${esc(part.reason || '')}</p>`;
+        + (part.score !== null ? ` · score ${Math.round(part.score)}/100` : '') + (part.source === 'yours' ? ' (your score)' : '') + '</p>';
+    const again = '<p class="hint">Click <b>Rank Jobs</b> to read this listing again and see every point here.</p>';
     if (kind === 'qualify') {
-        body += list('Meets', m.matched, 'ok') + list('Partly', m.partial, 'part') + list('Missing', m.missing, 'miss');
-    } else if (m.work_mix) {
-        const labels = { likes: 'Work you like', ok: 'Fine in small doses', minimal: 'Keep to a minimum', other: 'Not on your lists' };
-        body += '<h4>Mix of work</h4>' + Object.entries(labels).filter(([k]) => m.work_mix[k])
-            .map(([k, l]) => `<div class="mix-row"><span>${l}</span><span class="mix-bar"><span class="mix-${k}" style="width:${m.work_mix[k]}%"></span></span><span>${m.work_mix[k]}%</span></div>`).join('');
+        const quals = m.qualifications || [];
+        body += quals.length
+            ? `<h4>Qualifications in the listing</h4><div class="insight-counts">${insightsCounts(quals, 'match', QUAL_MATCH_LABELS)}</div>`
+              + insightsRows(quals, 'match', QUAL_MATCH_LABELS)
+            : '<p class="hint">No qualifications read for this job yet.</p>';
+        if (m.needs_ai) body += again;
+    } else {
+        const points = m.interest_points;
+        body += points && points.length
+            ? `<h4>Job summary points</h4><div class="insight-counts">${insightsCounts(points, 'level', POINT_LEVEL_LABELS)}</div>`
+              + insightsRows(points, 'level', POINT_LEVEL_LABELS)
+            : points ? '<p class="hint">The listing has no job summary points to sort.</p>' : again;
+        if (m.work_mix) {
+            const labels = { likes: 'Work you like', ok: 'Fine in small doses', minimal: 'Keep to a minimum', other: 'Not on your lists' };
+            body += '<h4>Mix of work</h4>' + Object.entries(labels).filter(([k]) => m.work_mix[k])
+                .map(([k, l]) => `<div class="mix-row"><span>${l}</span><span class="mix-bar"><span class="mix-${k}" style="width:${m.work_mix[k]}%"></span></span><span>${m.work_mix[k]}%</span></div>`).join('');
+        }
     }
-    const title = kind === 'qualify' ? 'Qualify Rank Summary' : 'Interest Rank Summary';
+    const title = INSIGHTS_TITLES[kind];
     let modal = document.getElementById('rankModal');
     if (!modal) {
         modal = document.createElement('div');
@@ -1817,8 +1845,11 @@ async function loadMatch(jobId) {
                 value="${p.source === 'yours' ? Math.round(p.score) : ''}" placeholder="${p.score === null ? '–' : Math.round(p.score)}"
                 title="Type your own score (0-100) to replace this one">` : ''}</td>
             <td class="val">${shown(name, p)}</td>
-            <td class="why">${esc(p.reason || '')}${p.source === 'yours'
-                ? ` <a class="small-link" onclick="clearMatchScore(${jobId}, '${name}')">use the AI's score</a>` : ''}</td>
+            <td class="why">${editable && p.score !== null && p.source !== 'yours'
+                ? `<a class="small-link" onclick="showRankSummary(event, ${jobId}, '${name}')">${INSIGHTS_TITLES[name]}</a>`
+                : esc(p.reason || '')}${p.source === 'yours'
+                ? ` · <a class="small-link" onclick="showRankSummary(event, ${jobId}, '${name}')">${INSIGHTS_TITLES[name]}</a>`
+                  + ` · <a class="small-link" onclick="clearMatchScore(${jobId}, '${name}')">use the AI's score</a>` : ''}</td>
         </tr>`;
     }).join('');
     box.innerHTML = `

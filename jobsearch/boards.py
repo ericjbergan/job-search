@@ -925,29 +925,62 @@ def fetch_avature(token, company_name, query, locations=None):
     return list({j["job_id"]: j for j in jobs}.values())
 
 
+_ADP_MYJOBS_LIST = "https://myjobs.adp.com/public/staffing/v1/job-requisitions"
+# The list the career site's own page uses: unlike the one above it includes each opening's address
+# (KAN-54: openings came back with no location, so on-site jobs in other states got through).
+_ADP_MYJOBS_SEARCH = "https://my.adp.com/myadp_prefix/mycareer/public/staffing/v1/job-requisitions/apply-custom-filters"
+_ADP_MYJOBS_FIELDS = "reqId,jobTitle,clientRequisitionID,postingDate,workLevelCode,requisitionLocations"
+
+
+def _adp_myjobs_place(loc):
+    """'Maxwell Airforce Base, AL' from one ADP requisition location (or its site name when there's no address)."""
+    address = loc.get("address") or {}
+    state = (address.get("countrySubdivisionLevel1") or {}).get("codeValue")
+    place = ", ".join(filter(None, [address.get("cityName"), state]))
+    return place or (loc.get("nameCode") or {}).get("shortName")
+
+
+def _adp_myjobs_pages(url, headers, params=None):
+    reqs, skip = [], 0
+    while skip < 500:
+        data = _json("GET", url, params={**(params or {}), "$top": 100, "$skip": skip}, headers=headers)
+        batch = data.get("jobRequisitions") or []
+        reqs += batch
+        skip += len(batch)
+        if len(batch) < 100 or skip >= (data.get("count") or 0):
+            break
+    return reqs
+
+
 def fetch_adp_myjobs(token, company_name, query=None, locations=None):
     """ADP's MyJobs career sites list every opening; titles are filtered locally."""
     site = _json("GET", f"https://myjobs.adp.com/public/staffing/v1/career-site/{token}")
     orgoid = site.get("orgoid")
     if not orgoid:
         raise BoardError("ADP MyJobs site didn't give an organization ID")
-    jobs, skip = [], 0
-    while skip < 500:
-        data = _json("GET", "https://myjobs.adp.com/public/staffing/v1/job-requisitions",
-                     params={"$top": 100, "$skip": skip}, headers={"orgoid": orgoid})
-        batch = data.get("jobRequisitions") or []
-        for j in batch:
-            locs = [l.get("nameCode", {}).get("shortName") or l.get("address", {}).get("cityName")
-                    for l in (j.get("requisitionLocations") or j.get("postingLocations") or [])]
-            job = _job(f"adp_myjobs:{token}:{j.get('reqId')}", j.get("jobTitle"), company_name,
-                       "; ".join(filter(None, locs)) or None, posted=j.get("postingDate") or j.get("postDate"),
-                       link=f"https://myjobs.adp.com/{token}/cx/job-details?reqId={j.get('reqId')}",
-                       publisher="ADP", req=j.get("clientRequisitionID"))
-            job["_enrich"] = (adp_myjobs_details, (orgoid, j.get("reqId")))
-            jobs.append(job)
-        skip += len(batch)
-        if len(batch) < 100 or skip >= (data.get("count") or 0):
-            break
+    reqs = None
+    if site.get("myJobsToken"):
+        try:
+            reqs = _adp_myjobs_pages(_ADP_MYJOBS_SEARCH, {"myJobsToken": site["myJobsToken"], "rolecode": "manager"},
+                                     {"$select": _ADP_MYJOBS_FIELDS, "$filter": ""})
+        except BoardError:
+            reqs = None  # fall back to the plain list (no addresses)
+    if reqs is None:
+        reqs = _adp_myjobs_pages(_ADP_MYJOBS_LIST, {"orgoid": orgoid})
+    jobs = []
+    for j in reqs:
+        places = j.get("requisitionLocations") or j.get("postingLocations") or []
+        job = _job(f"adp_myjobs:{token}:{j.get('reqId')}", j.get("jobTitle"), company_name,
+                   "; ".join(dict.fromkeys(filter(None, map(_adp_myjobs_place, places)))) or None,
+                   posted=j.get("postingDate") or j.get("postDate"),
+                   link=f"https://myjobs.adp.com/{token}/cx/job-details?reqId={j.get('reqId')}",
+                   publisher="ADP", req=j.get("clientRequisitionID"))
+        # One place with map coordinates: distance works even for a base or campus name the gazetteer lacks.
+        point = ((places[0].get("address") or {}).get("geoCoordinate") or {}) if len(places) == 1 else {}
+        if point.get("latitude") and point.get("longitude"):
+            job["job_latitude"], job["job_longitude"] = point["latitude"], point["longitude"]
+        job["_enrich"] = (adp_myjobs_details, (orgoid, j.get("reqId")))
+        jobs.append(job)
     return jobs
 
 

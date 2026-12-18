@@ -51,7 +51,10 @@ job except Applied, Rejected and Not a fit gets rank numbers, shown in the middl
 
 - **Qualify** and **Interest**: Claude Sonnet compares each listing with the resume and interest lists
   (only when Rank Jobs is clicked, never on its own), and the jobs are ranked 1 = best. Click the label
-  for the Qualify / Interest Rank Summary (what the resume meets or is missing; the job's mix of work).
+  (or the link in an opened job's Ranking) for **Qualification Insights**, every qualification in the listing
+  marked Full match, Partial Match or No match, or **Interest Insights**, every job summary point marked
+  Work you like, Fine in small doses, Keep to a minimum or No Interest Level found, plus the job's mix of work.
+  Jobs ranked before Insights existed are read once more the next time Rank Jobs is clicked.
 - **Salary Rating** on the top of the pay range: 5 = $135k+, 4 = $125-135k, 3 = not listed,
   2 = $120-125k, 1 = under $120k.
 - **Retirement, Sick & PTO, Bonus**: the company's 1-4 ratings from the Benefits panel (2 = no info);

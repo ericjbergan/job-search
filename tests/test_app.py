@@ -748,6 +748,62 @@ class DefaultTitlesTests(FreshDbTest):
         self.assertTrue(all(u.startswith("https://") and " " not in u for u in links.values()))
 
 
+class AdpMyJobsTests(unittest.TestCase):
+    """KAN-54: ADP MyJobs openings get their address, so on-site jobs in other states are left out."""
+
+    @staticmethod
+    def place(city, state, lat, lng):
+        return {"address": {"cityName": city, "countrySubdivisionLevel1": {"codeValue": state},
+                            "geoCoordinate": {"latitude": lat, "longitude": lng}},
+                "nameCode": {"codeValue": "TI", "shortName": f"{city} site"}}
+
+    def fake(self, search_works=True):
+        reqs = [
+            {"reqId": "1", "jobTitle": "Financial Business Analyst (Subject Matter Expert)", "clientRequisitionID": "5593",
+             "requisitionLocations": [self.place("Maxwell Airforce Base", "AL", 32.4045, -86.2459)]},
+            {"reqId": "2", "jobTitle": "Business Analyst / Project Manager",
+             "requisitionLocations": [self.place("Arlington", "VA", 38.89, -77.07)]},
+            {"reqId": "3", "jobTitle": "Business Analyst", "requisitionLocations": [self.place("Columbus", "OH", 39.96, -83.0)]},
+            {"reqId": "4", "jobTitle": "Business Analyst II", "requisitionLocations": []},
+        ]
+        calls = []
+
+        def _json(method, url, params=None, headers=None, **kw):
+            calls.append(url)
+            if "/career-site/" in url:
+                return {"orgoid": "ORG", "myJobsToken": "TOKEN"}
+            if url == boards._ADP_MYJOBS_SEARCH:
+                if not search_works:
+                    raise boards.BoardError("Careers site returned HTTP 400")
+                self.assertEqual(headers.get("myJobsToken"), "TOKEN")
+                return {"count": len(reqs), "jobRequisitions": reqs}
+            if url == boards._ADP_MYJOBS_LIST:   # the old list: no addresses
+                return {"count": len(reqs), "jobRequisitions": [{**r, "requisitionLocations": []} for r in reqs]}
+            return {"jobRequisitions": [{"reqId": url.rsplit("/", 1)[-1], "jobDescription": "<p>On-site role.</p>"}]}
+        return _json, calls
+
+    def check(self, search_works=True):
+        from jobsearch import geo
+        area = boards.Area(geo.lookup("Hanover", "OH"), 50)
+        fake, calls = self.fake(search_works)
+        company = {"name": "Everforth ECS", "ats": "adp_myjobs", "ats_token": "ecsfederal"}
+        with mock.patch.object(boards, "_json", side_effect=fake):
+            jobs, pages = boards.check_company(company, "business analyst", area)
+        return {j["job_title"]: j for j in jobs}, calls
+
+    def test_far_onsite_jobs_left_out(self):
+        jobs, _ = self.check()
+        self.assertEqual(sorted(jobs), ["Business Analyst", "Business Analyst II"])   # no address: still kept
+        self.assertEqual(jobs["Business Analyst"]["job_location"], "Columbus, OH")
+        self.assertEqual(boards._adp_myjobs_place(self.place("Maxwell Airforce Base", "AL", 1, 2)),
+                         "Maxwell Airforce Base, AL")
+
+    def test_falls_back_to_plain_list(self):
+        jobs, calls = self.check(search_works=False)
+        self.assertIn(boards._ADP_MYJOBS_LIST, calls)
+        self.assertEqual(len(jobs), 4)   # no addresses to go on, so nothing is dropped
+
+
 class DistanceAreaTests(FreshDbTest):
     def area(self, extra=None):
         from jobsearch import geo
@@ -1742,6 +1798,46 @@ class RankingTests(FreshDbTest):
         self.assertEqual(m["parts"]["commute"]["score"], 4)
         self.assertEqual(m["missing"], ["Jira"])
         self.assertEqual(m["weights_order"][:2], ["qualify", "interest"])
+
+    def test_insights_from_the_new_reply_and_one_more_read(self):
+        """KAN-57: every qualification and job summary point is kept for the Insights windows; jobs read
+        before that are read once more on the next Rank Jobs, then not again."""
+        from jobsearch import ranking
+        ids = self.add_jobs()
+        self.client.post("/api/profile", json={"resume": "Business analyst, 8 years, SQL", "likes": "Requirements gathering"})
+        reply = {"skills": {"score": 70, "qualifications": [
+                    {"text": "5+ years as a business analyst", "match": "full"},
+                    {"text": "Jira", "match": "none"}, {"text": "Agile  experience", "match": "partial"},
+                    {"text": "SQL", "match": "sometimes"}, {"text": "  "}]},
+                 "interests": {"likes": 70, "ok": 20, "minimal": 0, "other": 10, "points": [
+                    {"text": "Gather requirements from stakeholders", "level": "likes"},
+                    {"text": "Run sprint ceremonies", "level": "minimal"},
+                    {"text": "Cold-call customers", "level": "none"}, {"text": "Write SQL", "level": "LIKES"}]}}
+        # A job read before KAN-57 (older prompt version, older details): it needs reading again.
+        db.save_match_ai(ids["BA remote"], "old-hash", 80, 60,
+                         {"matched": ["SQL"], "partial": [], "missing": ["Jira"], "skills_reason": "ok",
+                          "interests_reason": "fits", "work_mix": {"likes": 60, "ok": 0, "minimal": 0, "other": 40}})
+        m = self.client.get(f"/api/jobs/{ids['BA remote']}/match").get_json()
+        self.assertTrue(m["needs_ai"])
+        self.assertIsNone(m["interest_points"])
+        self.assertEqual(m["qualifications"], [{"text": "SQL", "match": "full"}, {"text": "Jira", "match": "none"}])
+        with mock.patch.dict(os.environ, {"OPENAI_API_KEY": "test", "AI_MATCHING": "openai"}), \
+                mock.patch.object(ranking.ai, "json_answer", return_value=json.dumps(reply)) as fake:
+            self.client.post("/api/ranking/score")
+            self.assertEqual(fake.call_count, 3)                               # all three rankable jobs
+            self.assertIn("EVERY job summary point", fake.call_args[0][0])
+            self.client.post("/api/ranking/score")
+            self.assertEqual(fake.call_count, 3)                               # nothing changed: no more reads
+        m = self.client.get(f"/api/jobs/{ids['BA remote']}/match").get_json()
+        self.assertFalse(m["needs_ai"])
+        self.assertEqual(m["qualifications"], [
+            {"text": "5+ years as a business analyst", "match": "full"}, {"text": "Jira", "match": "none"},
+            {"text": "Agile experience", "match": "partial"}, {"text": "SQL", "match": "none"}])
+        self.assertEqual((m["matched"], m["partial"], m["missing"]),
+                         (["5+ years as a business analyst"], ["Agile experience"], ["Jira", "SQL"]))
+        self.assertEqual([(p["text"], p["level"]) for p in m["interest_points"]], [
+            ("Gather requirements from stakeholders", "likes"), ("Run sprint ceremonies", "minimal"),
+            ("Cold-call customers", "none"), ("Write SQL", "likes")])
 
         # Her own Qualify score wins; out-of-range is refused; nothing to redo until the resume changes.
         m = self.client.patch(f"/api/jobs/{ids['BA no pay']}/match", json={"qualify": 100}).get_json()

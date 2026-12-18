@@ -210,7 +210,8 @@ button.flag.on.not-fit { background: #A6A6A6; border-color: #A6A6A6; color: #fff
 .work-mode.remote { background: #d1ecf1; color: #0c5460; }
 .work-mode.hybrid { background: #FFFB9A; color: #5c5600; }
 .work-mode.onsite { background: #FFCAE0; color: #7a1f4a; }
-.work-mode.unknown { background: #C0C0C0; color: #333; }
+/* Red text: the listing doesn't say on-site, hybrid or remote, so check it (KAN-55). */
+.work-mode.unknown { background: #C0C0C0; color: #a00000; }
 button.flag.on.interested { background: #f0ad4e; border-color: #f0ad4e; color: #fff; }
 
 /* --- benefits ------------------------------------------------------------- */
@@ -423,6 +424,15 @@ button.add-btn.small-add { font-size: 12px; padding: 4px 12px; margin-left: 6px;
 .rank-modal-head h3 { margin: 0; color: #1f3a5f; }
 .rank-modal-job { color: #666; font-size: 13px; margin: 2px 0 10px; }
 .rank-modal-box h4 { margin: 12px 0 4px; font-size: 13px; color: #1f3a5f; }
+/* Qualification / Interest Insights (KAN-57) */
+.insights { list-style: none; padding: 0; margin: 6px 0; }
+.insights li { display: grid; grid-template-columns: 245px 1fr; gap: 8px; align-items: start; padding: 4px 0; border-bottom: 1px solid #eee; font-size: 13px; }
+.insight-tag { display: inline-block; padding: 1px 8px; border-radius: 9px; font-size: 12px; font-weight: 600; justify-self: start; }
+.insight-counts { margin: 4px 0 2px; }
+.insight-tag.match-full, .insight-tag.level-likes { background: #e6f4ea; color: #1e6b34; }
+.insight-tag.match-partial, .insight-tag.level-ok { background: #fff4e0; color: #8a4b00; }
+.insight-tag.match-none, .insight-tag.level-minimal { background: #fdecea; color: #a12a1f; }
+.insight-tag.level-none { background: #eee; color: #555; }
 .mix-row { display: grid; grid-template-columns: 150px 1fr 40px; gap: 8px; align-items: center; font-size: 13px; margin: 3px 0; }
 .mix-bar { height: 8px; background: #edf0f4; border-radius: 4px; overflow: hidden; }
 .mix-bar span { display: block; height: 100%; }
