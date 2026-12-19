@@ -568,3 +568,83 @@ button.not-fit-option.on { border-color: #1f3a5f; font-weight: 600; }
 button.not-fit-option .tick { display: inline-block; width: 1.1em; height: 1.1em; margin-right: 8px; border: 1px solid #99a; border-radius: 3px; text-align: center; line-height: 1.1em; font-size: 12px; vertical-align: -2px; }
 button.not-fit-option.on { background: #eef3fb; }
 button.not-fit-option.on .tick { background: #1f3a5f; border-color: #1f3a5f; color: #fff; }
+
+/* An open job (KAN-58): Job listing box, Ranking summary and Opportunity timeline boxes, then the toggles */
+.job.open .job-summary { display: none; }
+.job.open .job-detail { border-top: none; }
+.open-job { display: flex; flex-direction: column; gap: 10px; }
+.oj-box { border: 1px solid #e3e6ea; border-radius: 6px; padding: 10px 12px; margin: 0; background: #fafbfc; }
+.oj-top { display: grid; grid-template-columns: minmax(300px, 1fr) 2fr; gap: 10px; align-items: start; }
+.oj-right { display: flex; flex-direction: column; gap: 10px; }
+@media (max-width: 900px) { .oj-top { grid-template-columns: 1fr; } }
+.job-edit .save-buttons { display: none; }
+.job-edit.editing .save-buttons { display: inline-flex; gap: 6px; }
+.job-edit.editing .details-view-box { display: none; }
+.box-buttons { display: inline-flex; gap: 6px; }
+
+.oj-company { display: flex; align-items: center; gap: 6px; font-weight: 700; font-size: 13px; text-transform: uppercase; letter-spacing: 0.03em; color: #1f2d3d; }
+.oj-close { cursor: pointer; }
+.oj-close:hover { text-decoration: underline; }
+.save-co-plus { width: 18px; height: 18px; padding: 0; border-radius: 50%; background: #c0392b; color: #fff; border: none;
+                font-weight: 700; font-size: 14px; line-height: 18px; text-align: center; cursor: pointer; }
+.save-co-plus:hover { background: #a93226; filter: none; }
+.oj-listing-body { display: flex; justify-content: space-between; gap: 12px; }
+.oj-listing-main { font-size: 13px; color: #333; line-height: 1.5; min-width: 0; }
+.oj-title { font-weight: 600; font-size: 15px; color: #1f2d3d; }
+.oj-field { display: block; margin: 6px 0 0; font-size: 12px; color: #666; }
+.oj-field select { display: block; width: 150px; margin-top: 2px; }
+.oj-listing-side { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; flex: 0 0 auto; max-width: 50%; }
+.oj-tags { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
+.oj-tags .badge, .oj-tags .work-mode { margin: 0; }
+.oj-benefits { margin-top: 6px; border: 1px solid #d5d9de; border-radius: 6px; padding: 6px 10px; background: #fff; font-size: 13px; }
+.oj-benefits-title { display: block; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: #1f2d3d; margin-bottom: 3px; }
+a.oj-benefits-title { color: #2d6cdf; cursor: pointer; text-decoration: underline; }
+.oj-benefits ul { list-style: none; margin: 0; padding: 0; }
+.oj-benefits li { cursor: help; }
+.oj-benefits .hint { margin: 0; }
+
+/* Interest: red / orange / gray with white text once picked; the list itself is plain */
+select.interest-select, select.interest-select option { background-color: #fff; color: #000; }
+select.interest-select.high, select.interest-select.medium, select.interest-select.low { border-color: transparent; }
+select.interest-select.high { background-color: #c0392b; color: #fff; }
+select.interest-select.medium { background-color: #e67e22; color: #fff; }
+select.interest-select.low { background-color: #7f8c8d; color: #fff; }
+
+.oj-ranks { display: flex; justify-content: space-around; gap: 12px; flex-wrap: wrap; font-size: 13px; padding: 6px 12px; }
+.oj-ranks.not-ranked { justify-content: center; color: #777; font-style: italic; }
+.oj-overall { font-weight: 700; color: #000; }
+.oj-rank-label { color: #2d6cdf; }
+a.oj-rank-label { cursor: pointer; text-decoration: none; }
+a.oj-rank-label:hover { text-decoration: underline; }
+.oj-salary-label { color: #1e7e34; }
+
+.oj-timeline { position: relative; }
+.oj-timeline .job-edit-head { position: absolute; top: 8px; right: 10px; margin: 0; }
+.oj-timeline.editing .job-edit-head { position: static; justify-content: flex-end; margin-bottom: 8px; }
+.oj-timeline .oj-date-row:first-child { padding-right: 60px; }
+.oj-date-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px 12px; margin: 0; padding: 6px 0; }
+.oj-date-row + .oj-date-row { border-top: 1px solid #e3e6ea; }
+.oj-date-row dt { font-size: 11px; color: #666; }
+.oj-date-row dd { margin: 0; font-size: 14px; }
+.oj-link { color: #2d6cdf; cursor: pointer; text-decoration: underline; font-size: 13px; }
+
+.oj-toggle-row { display: flex; flex-wrap: wrap; gap: 10px; }
+.oj-toggle-row:empty { display: none; }
+.oj-toggle { flex: 1 1 auto; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; padding: 6px 10px; }
+.toggle-head { background: none; border: none; padding: 0; color: #1f2d3d; font-weight: 700; font-size: 12px;
+               text-transform: uppercase; letter-spacing: 0.04em; cursor: pointer; }
+.toggle-head:hover { background: none; filter: none; color: #2d6cdf; }
+.toggle-icon { display: inline-block; width: 14px; color: #555; }
+.oj-toggle-title { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.oj-toggle-links { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; white-space: nowrap; }
+.oj-toggle-links a.apply { font-size: 13px; }
+.oj-open .job-edit-head { align-items: flex-start; gap: 10px; }
+.oj-description { resize: vertical; height: 320px; max-height: none; min-height: 80px; }
+.oj-text { white-space: pre-wrap; font-size: 14px; overflow-wrap: anywhere; }
+.oj-open textarea { width: 100%; resize: vertical; }
+.oj-open .match-box { margin: 0; border: none; padding: 0; background: none; }
+.oj-pairs { display: grid; grid-template-columns: 180px 1fr; gap: 6px 16px; margin: 0; }
+.oj-pairs dt { font-size: 12px; color: #666; }
+.oj-pairs dd { margin: 0; font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; min-height: 1em; }
+.oj-pairs label { margin: 0; }
+@media (max-width: 700px) { .oj-pairs { grid-template-columns: 1fr; } .oj-date-row { grid-template-columns: 1fr 1fr; } }

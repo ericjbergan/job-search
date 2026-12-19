@@ -14,30 +14,46 @@ A small Flask app for running job searches on demand and tracking the results in
   Qualifications"; hover for the notes; ✎ means it has some), and clicking it changes the reasons
   or notes, or adds reasons to jobs marked before reasons existed. The Not a fit tab shows how many jobs have each
   reason; a job with several counts under each.
-- **An open job** shows, in order: the posting's benefits, the status and listing buttons, **Job Posting Details**
-  (Reference Number, Date Posted, Closing Date and Pay always, "not specified" when blank; **Date Added**, when the
-  job was first saved, with how many days later it was applied to; plus Notes),
-  **Description**, **Job Application Details**, then **Ranking**. On the card, the Applied button shows the date
-  ("✓ Applied Nov 20"), and a status badge shows only for Interviewing, Offer, Accepted, Offer Declined and Rejected.
+- **An open job** (KAN-58) takes the card's place in the list, laid out as in the mockup:
+  - **Top left:** the company (a red **+** saves it to Companies when it isn't there yet), job title, reference
+    number, location and pay (each only when known), the **Status** dropdown (the only place status changes once a
+    job is open) and, on every status except New, **Interest** (red High, orange Medium, gray Low, or empty). Then
+    the tags, in order: work style, Full Time / Contractor, Added by Hand, where it was found ("Glassdoor"), then
+    No description, No benefits ratings and the Not a fit reasons. Under them, the benefits the listing mentions;
+    the **BENEFITS** title opens the company's Benefits window. **Edit** changes the company, title, reference
+    number, location, pay, work style and where it was found.
+  - **Top right:** the rank numbers (Overall, Qualify, Interest, Salary Rating), or "Not ranked"; below them the
+    dates: Offer Extended, Interviews 1-4, Resume Submitted, Cover Letter Submitted, Response to Resume, then Date
+    Posted, Date Added and Closing Date (those three always, "not specified" when blank). Each shows only when it has
+    a date; after the last interview with a date, an **Interview 2 scheduled** link asks for the next one's date.
+    **Edit** changes all of these dates.
+  - **Toggles**, all closed when a job is opened and one open at a time: **Notes**, **Job Description** (Go to
+    listing and Tailor resume; open, also Reload from listing and Change listing link, and a resizable description),
+    **Ranking** (New and Interested jobs that have been ranked), **Application Details** (once Resume Submitted has a
+    date), **Interview Details** (once Interview 1 has one: each interview with its notes beside it) and **Offer
+    Details** (once Offer Extended has one: Offer Status and Offer Notes). Each box's Edit turns into Save Details
+    and Cancel.
+  - Clicking the company name or job title closes the job. The gray line of extra facts (pay as posted, found via,
+    also on other sites, first and last seen) is no longer shown; those are still saved.
+  - Closed cards in the list are unchanged; on them the Applied button shows the date ("✓ Applied Nov 20"), and a
+    status badge shows only for Interviewing, Offer, Accepted, Offer Declined and Rejected.
 - **Job Application Details** (Resume Submitted, Response, Cover letter, Resume Update page, copy location,
-  Chances, Application Notes; Interview 1 and its notes once a job reaches Interviewing; Offer Extended, Offer Status
-  and Offer Notes once it has an offer) show on Applied, Interviewing, Offer, Accepted and Offer Declined jobs, and on
-  Rejected or Not a fit jobs that have any. Marking a job Applied opens them to fill in (all optional; Save or Skip).
-  Moving a job back to New or Interested asks whether to keep them: Yes keeps them hidden until it's Applied again,
-  No clears them.
+  Chances, Application Notes): marking a job Applied opens them to fill in (all optional; Save or Skip). Moving a job
+  back to New or Interested asks whether to keep them (and the interview and offer details): Yes keeps them hidden
+  until it's Applied again, No clears them.
 - **Response to Resume** is filled in with today's date when a job is set to Interviewing, Offer or Rejected and it's
   empty. When it already has a date, Interviewing and Rejected ask whether to replace it (Yes: today's date; No: keep
   it). Interviewing then asks for the **Interview 1** date (starts empty; Skip to add it later). Interviews 2-4 and
-  their notes are saved too, and get their own boxes with the new job layout. The old Interview checkbox is gone and
-  the old Interview Notes became Interview 1 Notes.
+  their notes are under Interview Details. The old Interview checkbox is gone and the old Interview Notes became
+  Interview 1 Notes.
 - **Offers:** setting a job to Offer fills in **Offer Extended** with today's date (asking first when it already has
   one), then asks for **Offer Status** (Accepted or Declined) and **Offer Notes**, both optional. Accepted moves the job
   to **Accepted** and Declined to **Offer Declined**, in that window or later with Edit; clearing Offer Status moves it
   back to Offer. Accepted and Offer Declined jobs aren't ranked.
 - **Closing soon:** New and Interested jobs closing between today and 3 days from now are highlighted pink. The closing
-  date comes from the listing when it gives one; it can also be set or changed under the job's details (Edit), and a
+  date comes from the listing when it gives one; it can also be set or changed with the Edit by the job's dates, and a
   date set there isn't replaced by the listing's.
-- **Change listing link:** in a job's details, point **Go to listing** at a better page (like the company's own
+- **Change listing link:** under an open job's Job Description, point **Go to listing** at a better page (like the company's own
   site), or **Add listing link** when there's none. When the job has a description, the app asks whether to change it:
   **Yes** reads the new page for its description and fills in details the job is missing (never replacing ones it
   has or that were edited); **No** keeps it. Red notes above the description (not saved in it) say when the link changed

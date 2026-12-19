@@ -114,19 +114,6 @@ function workModeBlock(job) {
         (mode === 'remote' ? '' : `<div class="job-location">${esc(job.location || 'Location not listed')}</div>`);
 }
 
-// Other sites listing the same job (merged into this card): "Also on ZipRecruiter ↗, Indeed ↗".
-function alsoFoundHtml(job) {
-    let sources = [];
-    try { sources = JSON.parse(job.also_found || '[]'); } catch (e) { /* ignore bad data */ }
-    if (!sources.length) return '';
-    const links = sources.map(s => {
-        const url = safeUrl(s.link);
-        const name = esc(s.publisher || 'another site');
-        return url ? `<a href="${url}" target="_blank" rel="noopener noreferrer">${name} ↗</a>` : name;
-    });
-    return `Also on ${links.join(', ')} · `;
-}
-
 function shortDate(iso) {
     if (!iso) return '';
     // Plain dates ("2026-11-20", or midnight UTC as sites send posting dates) are calendar days,
@@ -270,26 +257,28 @@ function askReplaceDate(label, iso) {
 }
 
 // After marking a job Interviewing: the Interview 1 date (KAN-59). Starts empty (or the date already saved);
-// Skip leaves it for later. Resolves to the date, or null.
-function askInterviewDate(job) {
+// Skip leaves it for later. The "Interview 2 scheduled" links on an open job ask the same way for Interviews 2-4
+// (KAN-58). Resolves to the date, or null.
+function askInterviewDate(job, n = 1) {
     const modal = modalBox('interviewModal');
+    const key = `interview${n}_at`;
     return new Promise(resolve => {
         const onKey = e => { if (e.key === 'Escape') done(null); };
         const done = value => { modal.classList.add('hidden'); document.removeEventListener('keydown', onKey); resolve(value); };
         document.addEventListener('keydown', onKey);
         modal.onclick = e => { if (e.target === modal) done(null); };
-        modal.innerHTML = `<div class="rank-modal-box link-box" role="dialog" aria-label="Interview 1">
-            <div class="rank-modal-head"><h3>Interview 1</h3></div>
+        modal.innerHTML = `<div class="rank-modal-box link-box" role="dialog" aria-label="Interview ${n}">
+            <div class="rank-modal-head"><h3>Interview ${n}</h3></div>
             <div class="rank-modal-job">${esc(job.title || '')}${job.company ? ' · ' + esc(job.company) : ''}</div>
-            <div class="hint">Marked Interviewing. When is the first interview? You can skip this and add it later
-                under Job Application Details.</div>
-            <label>Interview 1 <input type="date" id="interview1Day" value="${esc((job.interview1_at || '').slice(0, 10))}"></label>
+            <div class="hint">${n === 1 ? `Marked Interviewing. When is the first interview? You can skip this and add it later
+                with the Edit button by the job's dates.` : `When is interview ${n}?`}</div>
+            <label>Interview ${n} <input type="date" id="interviewDay" value="${esc((job[key] || '').slice(0, 10))}"></label>
             <div class="link-buttons">
                 <button type="button" class="small interview-save">Save</button>
-                <button type="button" class="small secondary interview-skip">Skip</button>
+                <button type="button" class="small secondary interview-skip">${n === 1 ? 'Skip' : 'Cancel'}</button>
             </div>
         </div>`;
-        const input = modal.querySelector('#interview1Day');
+        const input = modal.querySelector('#interviewDay');
         modal.querySelector('.interview-save').onclick = () => done(input.value || null);
         modal.querySelector('.interview-skip').onclick = () => done(null);
         modal.classList.remove('hidden');
@@ -310,7 +299,7 @@ function askOfferDetails(job) {
             <div class="rank-modal-head"><h3>Offer details</h3></div>
             <div class="rank-modal-job">${esc(job.title || '')}${job.company ? ' · ' + esc(job.company) : ''}</div>
             <div class="hint">Marked Offer${job.offer_extended ? `; Offer Extended ${esc(shortDate(job.offer_extended))}` : ''}.
-                Both are optional and can be changed later under Job Application Details.</div>
+                Both are optional and can be changed later under Offer Details.</div>
             <div class="edit-grid">
                 <label>Offer Status ${offerStatusSelect('offerStatusPick', job.offer_status)}</label>
                 <label class="wide">Offer Notes <textarea id="offerNotesPick" rows="3">${esc(job.offer_notes || '')}</textarea></label>
@@ -447,10 +436,8 @@ function modalBox(id) {
 }
 
 // --- Job Application Details (KAN-48) ---------------------------------------------------------------
-// Shown on Applied, Interviewing, Offer, Accepted and Offer Declined jobs, and on Rejected / Not a fit jobs
-// that have any filled in. Marking a job Applied asks for them (all optional; Skip saves nothing more).
-// Interview 1 (KAN-59) and the offer (KAN-60) are here until the new job layout (KAN-58); Interviews 2-4
-// are saved by the server but get their screens with KAN-58.
+// Marking a job Applied asks for them (all optional; Skip saves nothing more). On an open job they're under
+// the Application Details toggle (KAN-58), which shows once Resume Submitted has a date.
 
 const INTERVIEW_FIELDS = [1, 2, 3, 4].flatMap(n => [`interview${n}_at`, `interview${n}_notes`]);
 const OFFER_FIELDS = ['offer_extended', 'offer_status', 'offer_notes'];
@@ -458,52 +445,29 @@ const APPLICATION_FIELDS = ['resume_submitted', 'response_date', 'cover_letter',
                             'listing_copy_location', 'callback_chances', 'application_notes',
                             ...INTERVIEW_FIELDS, ...OFFER_FIELDS];
 const APPLICATION_CHECKS = ['cover_letter'];
-const OFFER_JOB_STATUSES = ['offer', 'accepted', 'offer_declined'];
-
-// Interview 1 shows once the job has reached Interviewing (or has one saved); the offer once it's had an offer.
-function showsInterview(job) {
-    return ['interviewing', ...OFFER_JOB_STATUSES].includes(job.status) || !!(job.interview1_at || job.interview1_notes);
-}
-
-function showsOffer(job) {
-    return OFFER_JOB_STATUSES.includes(job.status) || OFFER_FIELDS.some(f => job[f]);
-}
 
 function hasApplicationDetails(job) {
     return APPLICATION_FIELDS.some(f => job[f] !== null && job[f] !== undefined && job[f] !== '');
 }
 
-function showsApplicationDetails(job) {
-    return ['applied', 'interviewing', ...OFFER_JOB_STATUSES].includes(job.status)
-        || (['rejected', 'not_a_fit'].includes(job.status) && hasApplicationDetails(job));
-}
-
-// The inputs, for the Applied window (prefix "a") and the section's Edit form (prefix "e").
-// The Applied window leaves out Interview 1 and the offer.
+// The inputs, for the Applied window (prefix "a") and the Application Details Edit (prefix "e").
+// Each input names its field (data-field), which is what a box's Save Details reads.
 function applicationInputsHtml(job, prefix) {
-    const later = prefix === 'e';
     const id = job.id, v = k => esc(job[k] || ''), day = iso => esc((iso || '').slice(0, 10));
-    const f = name => `${prefix}-${name}-${id}`;
+    const f = name => `id="${prefix}-${name}-${id}" data-field="${name}"`;
     const link = safeUrl(job.resume_link);
     return `<div class="edit-grid">
-        <label>Resume Submitted <input type="date" id="${f('resume_submitted')}" value="${day(job.resume_submitted)}"></label>
-        <label>Response to Resume <input type="date" id="${f('response_date')}" value="${day(job.response_date)}"></label>
+        <label>Resume Submitted <input type="date" ${f('resume_submitted')} value="${day(job.resume_submitted)}"></label>
+        <label>Response to Resume <input type="date" ${f('response_date')} value="${day(job.response_date)}"></label>
         <div class="checks">
-            <label class="check"><input type="checkbox" id="${f('cover_letter')}" ${job.cover_letter ? 'checked' : ''}> Cover letter included</label>
+            <label class="check"><input type="checkbox" ${f('cover_letter')} ${job.cover_letter ? 'checked' : ''}> Cover letter included</label>
         </div>
         <label class="wide">Resume Update page
-            <span class="link-row"><input id="${f('resume_link')}" value="${v('resume_link')}" placeholder="https://…">
+            <span class="link-row"><input ${f('resume_link')} value="${v('resume_link')}" placeholder="https://…">
             ${link ? `<a href="${link}" target="_blank" rel="noopener noreferrer">Open ↗</a>` : ''}</span></label>
-        <label class="wide">Job listing copy location <input id="${f('listing_copy_location')}" maxlength="200" value="${v('listing_copy_location')}"></label>
-        <label class="wide">Chances of a call back &amp; why <textarea id="${f('callback_chances')}" maxlength="500" rows="3">${v('callback_chances')}</textarea></label>
-        <label class="wide">Application Notes <textarea id="${f('application_notes')}" rows="3">${v('application_notes')}</textarea></label>
-        ${later && showsInterview(job) ? `
-        <label>Interview 1 <input type="date" id="${f('interview1_at')}" value="${day(job.interview1_at)}"></label>
-        <label class="wide">Interview 1 Notes <textarea id="${f('interview1_notes')}" rows="3">${v('interview1_notes')}</textarea></label>` : ''}
-        ${later && showsOffer(job) ? `
-        <label>Offer Extended <input type="date" id="${f('offer_extended')}" value="${day(job.offer_extended)}"></label>
-        <label>Offer Status ${offerStatusSelect(f('offer_status'), job.offer_status)}</label>
-        <label class="wide">Offer Notes <textarea id="${f('offer_notes')}" rows="3">${v('offer_notes')}</textarea></label>` : ''}
+        <label class="wide">Job listing copy location <input ${f('listing_copy_location')} maxlength="200" value="${v('listing_copy_location')}"></label>
+        <label class="wide">Chances of a call back &amp; why <textarea ${f('callback_chances')} maxlength="500" rows="3">${v('callback_chances')}</textarea></label>
+        <label class="wide">Application Notes <textarea ${f('application_notes')} rows="3">${v('application_notes')}</textarea></label>
     </div>`;
 }
 
@@ -530,10 +494,6 @@ async function saveApplicationValues(jobId, values, message) {
     }
 }
 
-async function saveApplicationDetails(jobId) {
-    await saveApplicationValues(jobId, readApplicationInputs(jobId, 'e'), 'Application details saved.');
-}
-
 // The window after marking a job Applied. Resolves to the values when she saves, or null for Skip.
 function askApplicationDetails(job) {
     const modal = modalBox('appliedModal');
@@ -546,7 +506,7 @@ function askApplicationDetails(job) {
             <div class="rank-modal-head"><h3>Job Application Details</h3></div>
             <div class="rank-modal-job">${esc(job.title || '')}${job.company ? ' · ' + esc(job.company) : ''}</div>
             <div class="hint">Marked Applied. Fill in what you have now; everything is optional and can be changed later
-                under Job Application Details.</div>
+                under Application Details.</div>
             ${applicationInputsHtml(job, 'a')}
             <div class="link-buttons">
                 <button type="button" class="small applied-save">Save</button>
@@ -586,39 +546,6 @@ function askKeepApplicationDetails(job, status) {
         modal.classList.remove('hidden');
         modal.querySelector('.keep-yes').focus();
     });
-}
-
-function applicationHtml(job) {
-    if (!showsApplicationDetails(job)) return '';
-    const yesNo = val => (val === null || val === undefined || val === '') ? '' : (val ? 'Yes' : 'No');
-    const link = safeUrl(job.resume_link);
-    const items = [
-        ['Resume Submitted', esc(shortDate(job.resume_submitted) || '')],
-        ['Response to Resume', esc(shortDate(job.response_date) || '')],
-        ['Cover letter included', yesNo(job.cover_letter)],
-        ['Resume Update page', link ? `<a href="${link}" target="_blank" rel="noopener noreferrer">${esc(job.resume_link)}</a>` : esc(job.resume_link || ''), 'wide'],
-        ['Job listing copy location', esc(job.listing_copy_location || ''), 'wide'],
-        ['Chances of a call back & why', esc(job.callback_chances || ''), 'wide'],
-        ['Application Notes', esc(job.application_notes || ''), 'wide'],
-        ['Interview 1', esc(shortDate(job.interview1_at) || '')],
-        ['Interview 1 Notes', esc(job.interview1_notes || ''), 'wide'],
-        ['Offer Extended', esc(shortDate(job.offer_extended) || '')],
-        ['Offer Status', esc(OFFER_STATUS_LABELS[job.offer_status] || '')],
-        ['Offer Notes', esc(job.offer_notes || ''), 'wide'],
-    ].filter(([, value]) => value);
-    return `
-        <div class="job-edit" id="app-${job.id}">
-            <div class="job-edit-head">
-                <h4>Job Application Details</h4>
-                <button class="small secondary edit-btn" onclick="setEditing('app-${job.id}', true)">Edit</button>
-            </div>
-            ${detailsList(items, 'Nothing filled in yet. Click Edit to add details.')}
-            <div class="edit-form">
-                ${applicationInputsHtml(job, 'e')}
-                <button class="small" onclick="saveApplicationDetails(${job.id})">Save details</button>
-                <button class="small secondary" onclick="openJob(${job.id}, false)">Cancel</button>
-            </div>
-        </div>`;
 }
 
 function detailsList(items, empty) {
@@ -1380,57 +1307,431 @@ function toggleJob(jobId) {
     const detail = document.getElementById(`detail-${jobId}`);
     if (!detail.classList.contains('hidden')) {
         detail.classList.add('hidden');
+        document.getElementById(`job-${jobId}`).classList.remove('open');
         state.openJobId = null;
         return;
     }
     openJob(jobId, true);
 }
 
+// --- an open job (KAN-58) --------------------------------------------------------------------------
+// An open job replaces its card in the list with Jen's layout. Her names for the parts (used in the jiras
+// and in this code; never shown on screen): the Job listing box (top left), the Ranking summary box and the
+// Opportunity timeline box (top right), then the toggles: Notes, Job Description, Ranking, Application
+// Details, Interview Details and Offer Details. Toggles start closed each time a job is opened and only one
+// is open at a time; closed ones sit on one line, above the open one. Each box's Edit swaps for
+// Save Details / Cancel. Clicking the company name or job title closes the job again.
+
+state.openToggle = { jobId: null, name: null };
+state.openJobData = null;
+
+const JOB_TOGGLES = [['notes', 'Notes'], ['description', 'Job Description'], ['ranking', 'Ranking'],
+                     ['application', 'Application Details'], ['interview', 'Interview Details'],
+                     ['offer', 'Offer Details']];
+
 async function openJob(jobId, closeOthers) {
-    if (closeOthers) document.querySelectorAll('.job-detail').forEach(d => d.classList.add('hidden'));
+    if (closeOthers) {
+        document.querySelectorAll('.job-detail').forEach(d => d.classList.add('hidden'));
+        document.querySelectorAll('.job.open').forEach(j => j.classList.remove('open'));
+    }
+    const fresh = closeOthers || state.openToggle.jobId !== jobId;
     state.openJobId = jobId;
+    const card = document.getElementById(`job-${jobId}`);
     const detail = document.getElementById(`detail-${jobId}`);
+    if (!card || !detail) return;
+    if (fresh || !detail.innerHTML.trim()) detail.innerHTML = '<div class="empty">Loading...</div>';
+    card.classList.add('open');
     detail.classList.remove('hidden');
-    detail.innerHTML = '<div class="empty">Loading...</div>';
-    const job = await api(`/api/jobs/${jobId}`);
-    const apply = safeUrl(job.apply_link);
-    // Order (KAN-47/48): benefits, status and buttons, Job Posting Details, Description, Job Application Details, Ranking.
+    // The list's copy has the rank and the tags' facts; the job's own copy has everything else.
+    const listed = (state.listedJobs || []).find(j => j.id === jobId) || {};
+    const job = { ...listed, ...await api(`/api/jobs/${jobId}`) };
+    if (state.openJobId !== jobId) return;   // another job was opened meanwhile
+    if (fresh) state.openToggle = { jobId, name: null };
+    // A new listing link whose description couldn't be read: open the description, where the paste box is.
+    if (state.pasteOpenFor === jobId) state.openToggle.name = 'description';
+    state.openJobData = job;
     detail.innerHTML = `
-        ${jobBenefitsHtml(job)}
-        <div class="detail-controls">
-            <label>Status
-                <select onchange="changeStatus(${job.id}, this, '${esc(job.status)}')">
-                    ${state.statuses.map(s => `<option value="${s}" ${s === job.status ? 'selected' : ''}>${esc(STATUS_LABELS[s] || s)}</option>`).join('')}
-                </select>
-            </label>
-            ${apply ? `<a class="apply" href="${apply}" target="_blank" rel="noopener noreferrer">Go to listing ↗</a>` : ''}
-            ${apply ? `<button class="small secondary" onclick="reloadJob(${job.id}, this)" title="Read the listing page again to fill in the description and details">Reload from listing</button>` : ''}
-            <button class="small secondary" onclick="changeListingLink(${job.id})" title="${job.apply_link
-                ? 'Point Go to listing at a better page for this job, like the company’s own site'
-                : 'Add the web address of this job’s listing'}">${job.apply_link ? 'Change listing link' : 'Add listing link'}</button>
-            <button class="small secondary" onclick="openTailor(${job.id})" title="Suggest resume changes for this job (within real experience)">Tailor resume</button>
-        </div>
-        ${jobEditHtml(job)}
-        <div class="desc-section"><h4>Description</h4>${descriptionHtml(job)}</div>
-        ${applicationHtml(job)}
-        ${isRanked(job) ? `<div class="match-box" id="match-${job.id}"><div class="hint">Loading ranking…</div></div>` : ''}
-        <div class="detail-meta">
-            ${job.req_number ? `Req # ${esc(job.req_number)} · ` : ''}
-            ${job.posted_at ? `Posted ${esc(shortDate(job.posted_at))} · ` : ''}
-            ${job.closes_at ? `${esc(closesText(job.closes_at))} · ` : ''}
-            ${job.applied_at ? `Applied ${esc(shortDate(job.applied_at))} · ` : ''}
-            ${job.salary_text ? `Pay as posted: “${esc(job.salary_text)}” · ` : ''}
-            ${job.publisher ? `Found via ${esc(job.publisher)} · ` : ''}
-            ${alsoFoundHtml(job)}
-            First saved ${esc(relativeDate(job.first_seen_at))} · last seen in results ${esc(relativeDate(job.last_seen_at))}
-        </div>
-    `;
-    if (isRanked(job)) loadMatch(job.id).catch(e => showMessage(e.message, true));
-    // No description yet: try the listing once on its own; if that fails she can paste it.
-    if (!hasDescription(job) && apply && !state.autoReloaded.has(job.id)) {
+        <div class="open-job">
+            <div class="oj-top">
+                ${listingBoxHtml(job)}
+                <div class="oj-right">
+                    ${rankSummaryHtml(job)}
+                    ${timelineHtml(job)}
+                </div>
+            </div>
+            <div class="oj-toggles" id="toggles-${job.id}">${togglesHtml(job)}</div>
+        </div>`;
+    afterToggles(job);
+    // No description yet: try the listing once on its own; if that fails it can be pasted in.
+    if (!hasDescription(job) && safeUrl(job.apply_link) && !state.autoReloaded.has(job.id)) {
         state.autoReloaded.add(job.id);
         autoFillDescription(job.id);
     }
+}
+
+// Open one toggle (closing the one that was open), or close it when it's the open one.
+function setJobToggle(jobId, name) {
+    const job = state.openJobData;
+    if (!job || job.id !== jobId) return;
+    state.openToggle = { jobId, name: state.openToggle.name === name ? null : name };
+    if (name === 'description' && state.openToggle.name === null) state.pasteOpenFor = null;
+    document.getElementById(`toggles-${jobId}`).innerHTML = togglesHtml(job);
+    afterToggles(job);
+}
+
+function afterToggles(job) {
+    if (state.openToggle.name === 'ranking') loadMatch(job.id).catch(e => showMessage(e.message, true));
+}
+
+function hasRank(job) {
+    return isRanked(job) && !!job.rank && job.rank.overall !== null && job.rank.overall !== undefined;
+}
+
+// Which toggles this job has, in their order.
+function jobToggles(job) {
+    const shows = {
+        notes: true,
+        description: true,
+        ranking: ['new', 'interested'].includes(job.status) && hasRank(job),
+        application: !!job.resume_submitted,
+        interview: !!job.interview1_at,
+        offer: !!job.offer_extended,
+    };
+    return JOB_TOGGLES.filter(([key]) => shows[key]);
+}
+
+// The Edit / Save Details / Cancel buttons at the top right of a box.
+function boxButtons(boxId, saveCall) {
+    return `<span class="box-buttons">
+        <button class="small secondary edit-btn" onclick="setEditing('${boxId}', true)">Edit</button>
+        <span class="save-buttons">
+            <button class="small" onclick="${saveCall}">Save Details</button>
+            <button class="small secondary" onclick="setEditing('${boxId}', false)">Cancel</button>
+        </span>
+    </span>`;
+}
+
+// A box's values to start its Edit form with: listing fields are only sent when changed, so ones that
+// weren't touched keep updating from the site.
+function initialAttr(values) {
+    return `data-initial="${esc(JSON.stringify(values))}"`;
+}
+
+// Save Details for any box: every input with a data-field inside it.
+async function saveBox(jobId, boxId, message) {
+    const box = document.getElementById(boxId);
+    const initial = JSON.parse(box.dataset.initial || '{}');
+    const same = (a, b) => String(a).replace(/\s+/g, ' ').trim() === String(b).replace(/\s+/g, ' ').trim();
+    const body = {};
+    box.querySelectorAll('.edit-form [data-field]').forEach(el => {
+        const name = el.dataset.field;
+        const value = el.type === 'checkbox' ? el.checked : el.value;
+        if (!(name in initial) || !same(value, initial[name])) body[name] = value;
+    });
+    if ('title' in body && !body.title.trim()) {
+        showMessage("The job title can't be blank.", true);
+        return;
+    }
+    if (!Object.keys(body).length) { setEditing(boxId, false); return; }
+    try {
+        await api(`/api/jobs/${jobId}`, { method: 'PATCH', body });
+        if ('offer_status' in body) await loadMeta();   // Offer Status can move the job (KAN-60): status counts
+        await loadJobs();
+        showMessage(message);
+    } catch (e) {
+        showMessage(e.message, true);
+    }
+}
+
+function editedMark(job, key) {
+    const edited = JSON.parse(job.edited_fields || '[]');
+    return edited.includes(key) ? ' <span class="edited" title="Changed by hand; checks won’t overwrite it">edited</span>' : '';
+}
+
+const NOT_SPECIFIED = '<span class="not-specified">not specified</span>';
+
+// "FULL_TIME" -> "Full Time"
+function employmentLabel(text) {
+    return String(text || '').replace(/[_-]+/g, ' ').toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
+}
+
+// Tags, in Jen's order: work style, Full Time / Contractor, Added by Hand, where it was found, then the others.
+function listingTagsHtml(job) {
+    const mode = job.work_mode || 'unknown';
+    const guessed = job.work_mode && job.work_mode_source === 'description';
+    const modeTip = !job.work_mode ? 'Work style not stated on the listing: check it, then set it with Edit'
+        : guessed ? 'Mentioned in the description; check the listing to confirm' : 'Listed on the posting';
+    const found = job.found_where || job.publisher;
+    const missing = job.missing_benefits || [];
+    const tags = [
+        `<span class="work-mode ${esc(mode)}" title="${modeTip}">${esc(WORK_MODE_LABELS[mode] || 'Unknown')}${guessed ? '?' : ''}</span>`,
+        job.employment_type ? `<span class="badge">${esc(employmentLabel(job.employment_type))}</span>` : '',
+        job.added_by_hand ? '<span class="badge by-hand" title="Added from its listing link">Added by Hand</span>' : '',
+        found ? `<span class="badge found" title="Where this job was found">${esc(found)}</span>` : '',
+        hasDescription(job) ? '' : '<span class="badge no-desc" title="No job description saved yet">No description</span>',
+        missing.length ? `<span class="badge no-desc" title="Add them with the BENEFITS link">${missing.length === 4
+            ? 'No benefits' : 'No ' + esc(missing.join(', '))} rating${missing.length === 1 ? '' : 's'}</span>` : '',
+        job.status === 'not_a_fit' ? notFitTag(job) : '',
+    ];
+    return tags.filter(Boolean).join('');
+}
+
+// The benefits the listing mentions, as a list. The BENEFITS title opens the company's Benefits window.
+function listingBenefitsHtml(job) {
+    const tags = job.benefit_tags || [];
+    const title = job.company
+        ? `<a class="oj-benefits-title" onclick="openBenefits(${esc(JSON.stringify(job.company))}, ${job.id})"
+              title="Open the ${esc(job.company)} - Benefits window">Benefits</a>`
+        : '<span class="oj-benefits-title">Benefits</span>';
+    return `<div class="oj-benefits">
+        ${title}
+        ${tags.length ? `<ul>${tags.map(t => `<li title="${esc(t.quote)}">✓ ${esc(t.label)}</li>`).join('')}</ul>`
+                      : '<div class="hint">None mentioned in the listing</div>'}
+    </div>`;
+}
+
+// Interest: High (red), Medium (orange), Low (gray), or an empty white box. Not on New jobs.
+function interestSelectHtml(job) {
+    const value = job.interest_level || '';
+    return `<label class="oj-field">Interest
+        <select class="interest-select ${esc(value)}" onchange="updateJob(${job.id}, { interest_level: this.value || null })">
+            <option value=""></option>
+            ${Object.entries(INTEREST_LABELS).map(([key, label]) =>
+                `<option value="${key}" ${key === value ? 'selected' : ''}>${label}</option>`).join('')}
+        </select>
+    </label>`;
+}
+
+// Job listing box (top left).
+function listingBoxHtml(job) {
+    const id = job.id, boxId = `listing-${id}`, v = k => esc(job[k] || '');
+    const pay = job.salary_text || salaryText(job);
+    const shownPay = salaryText(job);
+    const field = (k, label, input) => `<label>${label}${editedMark(job, k)} ${input}</label>`;
+    const initial = { title: job.title || '', company: job.company || '', req_number: job.req_number || '',
+                      pay: pay || '', work_mode: job.work_mode || '', location: job.location || '' };
+    const saveCompany = job.company && !job.saved_company_id
+        ? `<button type="button" class="save-co-plus" title="Save Company" aria-label="Save Company"
+               onclick="saveJobCompany(event, ${id})">+</button>` : '';
+    return `
+        <div class="oj-box oj-listing job-edit" id="${boxId}" ${initialAttr(initial)}>
+            <div class="job-edit-head">
+                <div class="oj-company">${saveCompany}<span class="oj-close" title="Click to close this job"
+                    onclick="toggleJob(${id})">${esc(job.company || 'Unknown company')}</span></div>
+                ${boxButtons(boxId, `saveBox(${id}, '${boxId}', 'Job details saved.')`)}
+            </div>
+            <div class="oj-listing-body details-view-box">
+                <div class="oj-listing-main">
+                    <div class="oj-title oj-close" title="Click to close this job" onclick="toggleJob(${id})">${esc(job.title)}</div>
+                    ${job.req_number ? `<div>${esc(job.req_number)}</div>` : ''}
+                    ${job.location ? `<div>${esc(job.location)}</div>` : ''}
+                    ${shownPay ? `<div class="salary" title="${esc(job.salary_text || '')}">${esc(shownPay)}</div>` : ''}
+                    <label class="oj-field">Status
+                        <select onchange="changeStatus(${id}, this, '${esc(job.status)}')">
+                            ${state.statuses.map(s => `<option value="${s}" ${s === job.status ? 'selected' : ''}>${esc(STATUS_LABELS[s] || s)}</option>`).join('')}
+                        </select>
+                    </label>
+                    ${job.status === 'new' ? '' : interestSelectHtml(job)}
+                </div>
+                <div class="oj-listing-side">
+                    <div class="oj-tags">${listingTagsHtml(job)}</div>
+                    ${listingBenefitsHtml(job)}
+                </div>
+            </div>
+            <div class="edit-form">
+                <div class="edit-grid">
+                    ${field('company', 'Company', `<input data-field="company" maxlength="200" value="${v('company')}">`)}
+                    ${field('title', 'Job Title', `<input data-field="title" maxlength="300" value="${v('title')}" required>`)}
+                    ${field('req_number', 'Reference Number', `<input data-field="req_number" maxlength="100" value="${v('req_number')}">`)}
+                    ${field('location', 'Location', `<input data-field="location" maxlength="200" value="${v('location')}">`)}
+                    ${field('pay', 'Pay', `<input data-field="pay" maxlength="100" value="${esc(pay || '')}" placeholder="e.g. $85,000 - $100,000">`)}
+                    ${field('work_mode', 'Work Style', `<select data-field="work_mode">
+                        ${[['', 'Unknown'], ['remote', 'Remote'], ['hybrid', 'Hybrid'], ['onsite', 'On-site']].map(([val, label]) =>
+                            `<option value="${val}" ${(job.work_mode || '') === val ? 'selected' : ''}>${label}</option>`).join('')}
+                    </select>`)}
+                    <label>Where was this job found? <input data-field="found_where" maxlength="50" value="${v('found_where')}"
+                        placeholder="e.g. LinkedIn alert, Indeed, friend's referral"></label>
+                </div>
+            </div>
+        </div>`;
+}
+
+// Ranking summary box (top right): the job's rank numbers, or "Not ranked".
+function rankSummaryHtml(job) {
+    if (!hasRank(job)) return '<div class="oj-box oj-ranks not-ranked">Not ranked</div>';
+    const r = job.rank;
+    const num = n => (n === null || n === undefined) ? '–' : n;
+    const link = (kind, label, value) => value === null || value === undefined
+        ? `<span class="oj-rank-label">${label}</span>: –`
+        : `<a class="oj-rank-label" title="${INSIGHTS_TITLES[kind]}" onclick="showRankSummary(event, ${job.id}, '${kind}')">${label}</a>: ${value}`;
+    return `<div class="oj-box oj-ranks" title="Rank 1 = best fit">
+        <span class="oj-overall">Overall: ${num(r.overall)}</span>
+        <span>${link('qualify', 'Qualify', r.qualify)}</span>
+        <span>${link('interest', 'Interest', r.interest)}</span>
+        <span><span class="oj-salary-label">Salary Rating</span>: ${num(r.salary)}</span>
+    </div>`;
+}
+
+// Opportunity timeline box: the job's dates, newest kind on top.
+function timelineHtml(job) {
+    const id = job.id, boxId = `timeline-${id}`;
+    const day = iso => esc((iso || '').slice(0, 10));
+    const item = (label, value) => `<div><dt>${label}</dt><dd>${value}</dd></div>`;
+    const date = iso => esc(shortDate(iso));
+    const rows = [];
+    if (job.offer_extended) rows.push([item('Offer Extended', date(job.offer_extended))]);
+    const interviews = [];
+    for (let n = 1; n <= 4; n++) {
+        const at = job[`interview${n}_at`];
+        if (at) { interviews.push(item(`Interview ${n}`, date(at))); continue; }
+        if (n > 1 && job[`interview${n - 1}_at`]) {
+            interviews.push(`<div><dt>&nbsp;</dt><dd><a class="oj-link" onclick="scheduleInterview(${id}, ${n})">Interview ${n} scheduled</a></dd></div>`);
+        }
+        break;
+    }
+    if (interviews.length) rows.push(interviews);
+    const applied = [];
+    if (job.resume_submitted) applied.push(item('Resume Submitted', date(job.resume_submitted)));
+    if (job.resume_submitted && job.cover_letter) applied.push(item('Cover Letter Submitted', date(job.resume_submitted)));
+    if (job.response_date) applied.push(item('Response to Resume', date(job.response_date)));
+    if (applied.length) rows.push(applied);
+    rows.push([
+        item('Date Posted', job.posted_at ? date(job.posted_at) : NOT_SPECIFIED),
+        item('Date Added', date(job.first_seen_at)),
+        item('Closing Date', closingDays(job.closes_at) === null ? NOT_SPECIFIED : date(job.closes_at)),
+    ]);
+    const closeDay = closingDayIso(job.closes_at);
+    const initial = { posted_at: (job.posted_at || '').slice(0, 10), closes_at: closeDay };
+    const input = (key, label, value, extra = '') =>
+        `<label>${label}${editedMark(job, key)} <input type="date" data-field="${key}" value="${value}" ${extra}></label>`;
+    return `
+        <div class="oj-box oj-timeline job-edit" id="${boxId}" ${initialAttr(initial)}>
+            <div class="job-edit-head"><span></span>${boxButtons(boxId, `saveBox(${id}, '${boxId}', 'Dates saved.')`)}</div>
+            <div class="details-view-box">
+                ${rows.map(r => `<dl class="oj-date-row">${r.join('')}</dl>`).join('')}
+            </div>
+            <div class="edit-form">
+                <div class="edit-grid">
+                    ${input('posted_at', 'Date Posted', day(job.posted_at))}
+                    ${input('closes_at', 'Closing Date', esc(closeDay), 'title="Optional: the last day to apply, when the listing gives one"')}
+                    ${input('resume_submitted', 'Resume Submitted', day(job.resume_submitted))}
+                    ${input('response_date', 'Response to Resume', day(job.response_date))}
+                    ${[1, 2, 3, 4].map(n => input(`interview${n}_at`, `Interview ${n}`, day(job[`interview${n}_at`]))).join('')}
+                    ${input('offer_extended', 'Offer Extended', day(job.offer_extended))}
+                </div>
+            </div>
+        </div>`;
+}
+
+// "Interview 3 scheduled": ask for its date.
+async function scheduleInterview(jobId, n) {
+    const job = state.openJobData && state.openJobData.id === jobId ? state.openJobData : await api(`/api/jobs/${jobId}`);
+    const day = await askInterviewDate(job, n);
+    if (day) await saveApplicationValues(jobId, { [`interview${n}_at`]: day }, `Interview ${n} date saved.`);
+}
+
+// The listing links and buttons by the JOB DESCRIPTION title: closed, just Go to listing and Tailor resume.
+function descriptionLinksHtml(job, open) {
+    const apply = safeUrl(job.apply_link);
+    return `<span class="oj-toggle-links">
+        ${apply ? `<a class="apply" href="${apply}" target="_blank" rel="noopener noreferrer">Go to listing ↗</a>` : ''}
+        ${open && apply ? `<button class="small secondary" onclick="reloadJob(${job.id}, this)" title="Read the listing page again to fill in the description and details">Reload from listing</button>` : ''}
+        ${open ? `<button class="small secondary" onclick="changeListingLink(${job.id})" title="${job.apply_link
+            ? 'Point Go to listing at a better page for this job, like the company’s own site'
+            : 'Add the web address of this job’s listing'}">${job.apply_link ? 'Change listing link' : 'Add listing link'}</button>` : ''}
+        <button class="small secondary" onclick="openTailor(${job.id})" title="Suggest resume changes for this job (within real experience)">Tailor resume</button>
+    </span>`;
+}
+
+function togglesHtml(job) {
+    const shown = jobToggles(job);
+    const openName = state.openToggle.jobId === job.id ? state.openToggle.name : null;
+    const open = shown.find(([key]) => key === openName);
+    const closed = shown.filter(([key]) => key !== openName);
+    return `<div class="oj-toggle-row">${closed.map(([key, label]) => `
+            <div class="oj-box oj-toggle">
+                <button type="button" class="toggle-head" onclick="setJobToggle(${job.id}, '${key}')"><span class="toggle-icon">▸</span>${esc(label)}</button>
+                ${key === 'description' ? descriptionLinksHtml(job, false) : ''}
+            </div>`).join('')}
+        </div>
+        ${open ? openToggleHtml(job, open[0], open[1]) : ''}`;
+}
+
+function openToggleHtml(job, key, label) {
+    const id = job.id, v = k => esc(job[k] || '');
+    const head = (boxId, extra, buttons) => `<div class="job-edit-head">
+            <span class="oj-toggle-title"><button type="button" class="toggle-head" onclick="setJobToggle(${id}, '${key}')"><span class="toggle-icon">▾</span>${esc(label)}</button>${extra || ''}</span>
+            ${buttons ? boxButtons(boxId, buttons) : ''}
+        </div>`;
+    if (key === 'notes') {
+        const boxId = `notes-${id}`;
+        return `<div class="oj-box oj-open job-edit" id="${boxId}">
+            ${head(boxId, '', `saveBox(${id}, '${boxId}', 'Notes saved.')`)}
+            <div class="details-view-box">${job.notes ? `<div class="oj-text">${esc(job.notes)}</div>` : '<div class="hint">No notes yet. Click Edit to add some.</div>'}</div>
+            <div class="edit-form"><textarea data-field="notes" rows="6">${v('notes')}</textarea></div>
+        </div>`;
+    }
+    if (key === 'description') {
+        const boxId = `desc-${id}`;
+        const has = hasDescription(job);
+        return `<div class="oj-box oj-open job-edit" id="${boxId}" ${initialAttr({ description: job.description || '' })}>
+            ${head(boxId, descriptionLinksHtml(job, true), has ? `saveBox(${id}, '${boxId}', 'Description saved.')` : '')}
+            <div class="details-view-box">${has ? `${listingNotesHtml(job)}<div class="description oj-description">${esc(job.description)}</div>`
+                                                : descriptionHtml(job)}</div>
+            ${has ? `<div class="edit-form"><textarea data-field="description" class="desc-edit" rows="14">${v('description')}</textarea></div>` : ''}
+        </div>`;
+    }
+    if (key === 'ranking') {
+        return `<div class="oj-box oj-open">
+            ${head('', '', '')}
+            <div class="match-box" id="match-${id}"><div class="hint">Loading ranking…</div></div>
+        </div>`;
+    }
+    if (key === 'application') {
+        const boxId = `app-${id}`;
+        const link = safeUrl(job.resume_link);
+        const items = [
+            ['Resume Submitted', esc(shortDate(job.resume_submitted) || ''), '', true],
+            ['Cover Letter Included', job.cover_letter ? 'Yes' : 'No', '', true],
+            ['Response to Resume', esc(shortDate(job.response_date) || '')],
+            ['Resume Update Page', link ? `<a href="${link}" target="_blank" rel="noopener noreferrer">${esc(job.resume_link)}</a>` : esc(job.resume_link || ''), 'wide'],
+            ['Job listing copy location', esc(job.listing_copy_location || ''), 'wide'],
+            ['Callback chances', esc(job.callback_chances || ''), 'wide'],
+            ['Application Notes', esc(job.application_notes || ''), 'wide'],
+        ].filter(([, value, , always]) => always || value);
+        return `<div class="oj-box oj-open job-edit" id="${boxId}">
+            ${head(boxId, '', `saveBox(${id}, '${boxId}', 'Application details saved.')`)}
+            <div class="details-view-box">${detailsList(items, '')}</div>
+            <div class="edit-form">${applicationInputsHtml(job, 'e')}</div>
+        </div>`;
+    }
+    if (key === 'interview') {
+        const boxId = `int-${id}`;
+        const rows = [1, 2, 3, 4].filter(n => n === 1 || job[`interview${n}_at`]).map(n => `
+            <div><dt>Interview ${n}</dt><dd>${esc(shortDate(job[`interview${n}_at`]) || '')}</dd></div>
+            <div class="wide-notes"><dt>Interview ${n} Notes</dt><dd>${esc(job[`interview${n}_notes`] || '')}</dd></div>`).join('');
+        const inputs = [1, 2, 3, 4].map(n => `
+            <label>Interview ${n} <input type="date" data-field="interview${n}_at" value="${esc((job[`interview${n}_at`] || '').slice(0, 10))}"></label>
+            <label class="wide-notes">Interview ${n} Notes <textarea data-field="interview${n}_notes" rows="3">${v(`interview${n}_notes`)}</textarea></label>`).join('');
+        return `<div class="oj-box oj-open job-edit" id="${boxId}">
+            ${head(boxId, '', `saveBox(${id}, '${boxId}', 'Interview details saved.')`)}
+            <div class="details-view-box"><dl class="oj-pairs">${rows}</dl></div>
+            <div class="edit-form"><div class="oj-pairs">${inputs}</div></div>
+        </div>`;
+    }
+    // offer
+    const boxId = `offer-${id}`;
+    return `<div class="oj-box oj-open job-edit" id="${boxId}">
+        ${head(boxId, '', `saveBox(${id}, '${boxId}', 'Offer details saved.')`)}
+        <div class="details-view-box"><dl class="oj-pairs">
+            <div><dt>Offer Status</dt><dd>${esc(OFFER_STATUS_LABELS[job.offer_status] || '')}</dd></div>
+            <div class="wide-notes"><dt>Offer Notes</dt><dd>${esc(job.offer_notes || '')}</dd></div>
+        </dl></div>
+        <div class="edit-form"><div class="oj-pairs">
+            <label>Offer Status ${offerStatusSelect(`e-offer_status-${id}`, job.offer_status).replace('<select ', '<select data-field="offer_status" ')}</label>
+            <label class="wide-notes">Offer Notes <textarea data-field="offer_notes" rows="3">${v('offer_notes')}</textarea></label>
+        </div></div>
+    </div>`;
 }
 
 // --- job descriptions -------------------------------------------------------------------------
@@ -2038,7 +2339,6 @@ async function loadMatch(jobId) {
     }).join('');
     box.innerHTML = `
         <div class="match-head">
-            <h4>Ranking</h4>
             <span class="rank-overall">Overall rank ${m.overall_rank} of ${m.count}</span>
             <span class="hint">overall score ${m.overall}/100</span>
             ${m.needs_ai ? '<span class="hint">· resume, interests or listing changed: click Rank Jobs</span>' : ''}
@@ -2193,109 +2493,8 @@ async function saveJobCompany(event, jobId) {
 // Listing fields are sent only when changed, so ones she hasn't touched keep updating from the site.
 const LISTING_FIELDS = ['title', 'company', 'req_number', 'pay', 'work_mode', 'location', 'posted_at', 'closes_at', 'description'];
 
-function jobEditHtml(job) {
-    const id = job.id, v = k => esc(job[k] || '');
-    const day = iso => esc((iso || '').slice(0, 10));
-    const payNow = job.salary_text || salaryText(job);
-    const closeDay = closingDayIso(job.closes_at);  // '' when there's no closing date
-    const edited = JSON.parse(job.edited_fields || '[]');
-    const mark = k => edited.includes(k) ? ' <span class="edited" title="You changed this; checks won’t overwrite it">edited</span>' : '';
-    const field = (k, label, input) => `<label>${label}${mark(k)} ${input}</label>`;
-    const initial = { title: job.title || '', company: job.company || '',
-                      req_number: job.req_number || '', pay: payNow || '', work_mode: job.work_mode || '',
-                      location: job.location || '', posted_at: (job.posted_at || '').slice(0, 10), closes_at: closeDay,
-                      description: job.description || '' };
-    return `
-        <div class="job-edit" data-initial="${esc(JSON.stringify(initial))}" id="edit-${id}">
-            <div class="job-edit-head">
-                <h4>Job Posting Details</h4>
-                <button class="small secondary edit-btn" onclick="setEditing('edit-${id}', true)">Edit</button>
-            </div>
-            ${jobDetailsView(job, payNow)}
-            <div class="edit-form">
-            <div class="edit-grid">
-                ${field('title', 'Job Title', `<input id="e-title-${id}" maxlength="300" value="${v('title')}" required>`)}
-                ${field('company', 'Company', `<input id="e-company-${id}" maxlength="200" value="${v('company')}">`)}
-                ${field('location', 'Location', `<input id="e-location-${id}" maxlength="200" value="${v('location')}">`)}
-                <label>Where did you find this job? <input id="e-found_where-${id}" maxlength="50" value="${v('found_where')}"
-                    placeholder="e.g. LinkedIn alert, Indeed, friend's referral"></label>
-                ${field('req_number', 'Reference Number', `<input id="e-req_number-${id}" maxlength="100" value="${v('req_number')}">`)}
-                ${field('posted_at', 'Date Posted', `<input type="date" id="e-posted_at-${id}" value="${day(job.posted_at)}">`)}
-                ${field('closes_at', 'Closing Date', `<input type="date" id="e-closes_at-${id}" value="${esc(closeDay)}" title="Optional: the last day to apply, when the listing gives one">`)}
-                ${field('pay', 'Pay', `<input id="e-pay-${id}" maxlength="100" value="${esc(payNow || '')}" placeholder="e.g. $85,000 - $100,000">`)}
-                ${field('work_mode', 'Work Style', `<select id="e-work_mode-${id}">
-                    ${[['', 'Unknown'], ['remote', 'Remote'], ['hybrid', 'Hybrid'], ['onsite', 'On-site']].map(([val, label]) =>
-                        `<option value="${val}" ${(job.work_mode || '') === val ? 'selected' : ''}>${label}</option>`).join('')}
-                </select>`)}
-                ${field('description', 'Description', `<textarea id="e-description-${id}" class="desc-edit" rows="8">${v('description')}</textarea>`).replace('<label>', '<label class="wide">')}
-                <label class="wide">Notes <textarea id="e-notes-${id}">${v('notes')}</textarea></label>
-            </div>
-            <button class="small" onclick="saveJobDetails(${id})">Save details</button>
-            <button class="small secondary" onclick="openJob(${id}, false)">Cancel</button>
-            </div>
-        </div>`;
-}
-
-// When the job was first saved to the app (KAN-49), and on jobs she's applied to, how long after that she applied:
-// "Nov 20, 2026 (12 days ago) · applied 5 days later". Calendar days, counted like closing dates.
-function dateAddedText(job) {
-    const added = closingDays(job.first_seen_at);  // negative: days ago
-    if (added === null) return '';
-    const ago = -added === 0 ? 'today' : -added === 1 ? '1 day ago' : `${-added} days ago`;
-    let text = `${shortDate(job.first_seen_at)} (${ago})`;
-    const applied = job.applied_at ? closingDays(job.applied_at) : null;
-    // Jobs from her spreadsheet can have been applied to before they were added: no count then.
-    if (applied !== null && applied >= added) {
-        const days = applied - added;
-        text += days === 0 ? ' · applied the same day' : ` · applied ${days} day${days === 1 ? '' : 's'} later`;
-    }
-    return text;
-}
-
-// Read-only view: Reference Number, Date Posted, Closing Date and Pay always (KAN-47), the rest when filled in.
-function jobDetailsView(job, payNow) {
-    const none = '<span class="not-specified">not specified</span>';
-    const modes = { remote: 'Remote', hybrid: 'Hybrid', onsite: 'On-site' };
-    const notFitLabel = job.status === 'not_a_fit' ? notFitLabels(job) : '';
-    const items = [
-        ['Reference Number', esc(job.req_number || '') || none],
-        ['Date Posted', esc(shortDate(job.posted_at) || '') || none],
-        ['Closing Date', closingDays(job.closes_at) === null ? none : esc(shortDate(job.closes_at))],
-        ['Pay', esc(payNow || '') || none],
-        ['Date Added', esc(dateAddedText(job))],
-        ['Work Style', esc(modes[job.work_mode] || '')],
-        ['Location', esc(job.location || '')],
-        ['Why not a fit', esc(notFitLabel || '')],
-        ['Not a fit Notes', notFitLabel ? esc(job.not_fit_notes || '') : '', 'wide'],
-        ['Notes', esc(job.notes || ''), 'wide'],
-    ].filter(([, value]) => value);
-    return detailsList(items, '');
-}
-
 function setEditing(elementId, editing) {
     document.getElementById(elementId).classList.toggle('editing', editing);
-}
-
-async function saveJobDetails(jobId) {
-    const el = name => document.getElementById(`e-${name}-${jobId}`);
-    const initial = JSON.parse(document.getElementById(`edit-${jobId}`).dataset.initial);
-    if (!el('title').value.trim()) {
-        showMessage("The job title can't be blank.", true);
-        el('title').focus();
-        return;
-    }
-    const body = { notes: el('notes').value, found_where: el('found_where').value };
-    // Only send listing fields she changed (spacing and line endings don't count as a change).
-    const same = (a, b) => String(a).replace(/\s+/g, ' ').trim() === String(b).replace(/\s+/g, ' ').trim();
-    LISTING_FIELDS.forEach(n => { if (!same(el(n).value, initial[n])) body[n] = el(n).value; });
-    try {
-        await api(`/api/jobs/${jobId}`, { method: 'PATCH', body });
-        await loadJobs();
-        await openJob(jobId, false);
-        showMessage('Job details saved.');
-    } catch (e) {
-        showMessage(e.message, true);
-    }
 }
 
 // Re-read one job's listing page (fills a missing description; edited fields stay as she set them).
@@ -2514,27 +2713,6 @@ function scoreLine(b) {
     });
     const unrated = SCORE_KEYS.every(k => b[`${k}_score`] === null || b[`${k}_score`] === undefined);
     return `<div class="score-line ${unrated ? 'unrated' : ''}">${esc(parts.join(' · '))}</div>`;
-}
-
-function jobBenefitsHtml(job) {
-    const tags = job.benefit_tags || [];
-    const b = job.company_benefits;
-    const chips = b ? SCORE_KEYS.filter(k => b[`${k}_score`] !== null && b[`${k}_score`] !== undefined)
-        .map(k => `<span class="score-chip">${SCORE_SHORT[k]} ${esc(fmtScore(b[`${k}_score`]))}</span>`).join('') : '';
-    const facts = b && b.lookup ? b.lookup.facts.length : 0;
-    const company = job.company || '';
-    return `
-        <div class="tag-row">
-            <strong style="font-size:13px">In this posting:</strong>
-            ${tags.length ? tags.map(t => `<span class="benefit-tag" title="${esc(t.quote)}">${esc(t.label)}</span>`).join('')
-                          : '<span class="hint-inline" style="margin:0">no benefits mentioned</span>'}
-        </div>
-        ${company ? `<div class="benefit-summary">
-            <strong>${esc(company)} benefits:</strong>
-            ${chips || '<span class="hint-inline" style="margin:0">no scores yet</span>'}
-            ${facts ? `<span class="hint-inline" style="margin:0">${facts} fact${facts === 1 ? '' : 's'} found</span>` : ''}
-            <button class="small secondary" onclick="openBenefits(${esc(JSON.stringify(company))}, ${job.id})">Benefits…</button>
-        </div>` : ''}`;
 }
 
 const benefitsState = { company: null, jobId: null, record: null };
