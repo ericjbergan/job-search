@@ -33,10 +33,23 @@ A small Flask app for running job searches on demand and tracking the results in
     date), **Interview Details** (once Interview 1 has one: each interview with its notes beside it) and **Offer
     Details** (once Offer Extended has one: Offer Status and Offer Notes). Each box's Edit turns into Save Details
     and Cancel.
-  - Clicking the company name or job title closes the job. The gray line of extra facts (pay as posted, found via,
-    also on other sites, first and last seen) is no longer shown; those are still saved.
-  - Closed cards in the list are unchanged; on them the Applied button shows the date ("✓ Applied Nov 20"), and a
-    status badge shows only for Interviewing, Offer, Accepted, Offer Declined and Rejected.
+  - An open job is light green (#BBDFC2) with its status colour on both sides; the boxes and toggles in it stay
+    light gray (white while being edited). Clicking the green, the company name or the job title closes the job.
+    The gray line of extra facts (pay as posted, found via, also on other sites, first and last seen) is no longer
+    shown; those are still saved.
+- **A closed job** (KAN-65), as in the mockup: the company, job title, location, pay and status on the left;
+  Interest (when set, not on New jobs) and the rank numbers in the middle; on the right the same tags as an open job,
+  the benefits the listing mentions, and under them the dates for its status:
+  - New, Interested, Not a fit: Date Posted and Closing Date ("not specified" when blank)
+  - Applied: Resume Submitted, plus Cover Letter Submitted when a cover letter was sent
+  - Rejected: Response to Resume
+  - Interviewing: every interview dated today or later; when they're all past, only the last one
+  - Offer, Offer Declined and Accepted: Offer Extended
+
+  Nothing on a closed card is a link or button (the old Interested / Applied / Not a fit buttons, Interest buttons
+  and Save company are gone; the red **+** is only on an open job). Click it to open it, or **drag it onto a status
+  tab** above the list (not "All") to change its status: it asks the same things the Status dropdown does (why it's
+  not a fit, the application details, the Interview 1 date, the offer details...), and cancelling leaves it as it was.
 - **Job Application Details** (Resume Submitted, Response, Cover letter, Resume Update page, copy location,
   Chances, Application Notes): marking a job Applied opens them to fill in (all optional; Save or Skip). Moving a job
   back to New or Interested asks whether to keep them (and the interview and offer details): Yes keeps them hidden

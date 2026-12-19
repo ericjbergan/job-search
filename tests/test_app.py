@@ -929,6 +929,27 @@ class InterestLevelTests(FreshDbTest):
         self.assertEqual(got("status=interested&interest=unset"), [None])
 
 
+class ClosedCardTests(FreshDbTest):
+    """KAN-65: the job list carries what a closed card shows (the listing's benefits and the dates for its
+    status) without sending the description itself."""
+    def test_list_has_benefits_and_dates_not_description(self):
+        db.save_results([{"job_id": "j1", "job_title": "Business Analyst", "employer_name": "Acme",
+                          "job_description": "Great team. 401(k) with 4% match. " * 10}])
+        jid = db.list_jobs()[0]["id"]
+        db.update_job(jid, {"status": "interviewing", "resume_submitted": "2026-12-01", "cover_letter": True,
+                            "response_date": "2026-12-05", "interview1_at": "2026-12-10",
+                            "interview2_at": "2026-12-28"})
+        job = self.client.get("/api/jobs").get_json()[0]
+        self.assertNotIn("description", job)
+        self.assertTrue(job["has_description"])
+        self.assertEqual([t["label"] for t in job["benefit_tags"]], ["401(k) match 4%"])
+        self.assertEqual((job["resume_submitted"], job["cover_letter"], job["response_date"]),
+                         ("2026-12-01", 1, "2026-12-05"))
+        self.assertEqual([job[f"interview{n}_at"] for n in range(1, 5)], ["2026-12-10", "2026-12-28", None, None])
+        self.assertIsNone(job["offer_extended"])
+        self.assertNotIn("description", db.list_jobs()[0])   # only the list page asks for it
+
+
 class EditSavedSearchTests(FreshDbTest):
     def test_edit_saved_search(self):
         sid = self.client.post("/api/searches", json={"query": "business analyst", "location": "Columbus, OH",

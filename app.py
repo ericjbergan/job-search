@@ -373,11 +373,14 @@ def api_list_jobs():
         skill=request.args.get("skill") or None,
         no_description=request.args.get("no_description") == "1",
         missing_info=request.args.get("missing_info") == "1",
+        with_description=True,
     )
     # Flag jobs whose employer is already a saved company (by name, so job-board results count too).
     saved = {benefits.company_key(c["name"]): c["id"] for c in db.list_companies()}
     for j in jobs:
         j["saved_company_id"] = j.get("company_id") or saved.get(benefits.company_key(j.get("company") or ""))
+        # The listing's benefits for the closed card (KAN-65); the description itself isn't sent.
+        j["benefit_tags"] = benefits.tags_from_text(j.pop("description", None))
     # Rank numbers (every job except Applied / Rejected / Not a fit). Calculated from saved scores only:
     # the AI never runs here, only when she clicks Rank Jobs.
     if any(j["status"] not in ranking.SKIP_STATUSES for j in jobs):

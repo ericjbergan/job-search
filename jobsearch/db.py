@@ -908,14 +908,19 @@ JOB_SORTS = {
 
 def list_jobs(status=None, search_id=None, company_id=None, text=None, remote_only=False,
               hide_not_fit=False, sort="found", work_mode=None, interest=None, skill=None,
-              no_description=False, missing_info=False):
+              no_description=False, missing_info=False, with_description=False):
     """Jobs for the list. missing_info (KAN-34's "Missing information" box): New, Interested and Applied jobs
-    with no description or with any of the company's benefit scores missing (see missing_benefits)."""
+    with no description or with any of the company's benefit scores missing (see missing_benefits).
+    with_description adds each job's description (the list page reads its benefits from it)."""
     sql = ["SELECT j.id, j.company_id, j.title, j.company, j.location, j.is_remote, j.employment_type,",
            "j.posted_at, j.salary_min, j.salary_max, j.salary_period, j.salary_text,",
            "j.req_number, j.closes_at, j.applied_at, j.work_mode, j.work_mode_source, j.interest_level,",
            "j.added_by_hand, j.found_where, j.not_fit_reason, j.not_fit_notes,",
            "j.apply_link, j.publisher, j.status, j.notes, j.first_seen_at, j.last_seen_at,",
+           # the dates a closed card shows for its status (KAN-65)
+           "j.resume_submitted, j.cover_letter, j.response_date, j.interview1_at, j.interview2_at,",
+           "j.interview3_at, j.interview4_at, j.offer_extended,",
+           "j.description," if with_description else "",
            f"length(COALESCE(j.description, '')) >= {MIN_DESCRIPTION} AS has_description",
            "FROM jobs j"]
     where, args = [], []

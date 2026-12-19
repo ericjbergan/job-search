@@ -102,18 +102,6 @@ function salaryText(job) {
 
 const WORK_MODE_LABELS = { remote: 'Remote', hybrid: 'Hybrid', onsite: 'On-site' };
 
-// Right side of the job card, under the posted date: the work style tag (Remote / Hybrid / On-site /
-// Unknown), then the job's location for anything that isn't remote. A "?" means the work style was
-// read from the description rather than a field on the listing.
-function workModeBlock(job) {
-    const mode = job.work_mode || 'unknown';
-    const guessed = job.work_mode && job.work_mode_source === 'description';
-    const tip = !job.work_mode ? 'Work style not stated on the listing: check it, then set it with Edit under Job Posting Details' : guessed ? 'Mentioned in the description; check the listing to confirm' : 'Listed on the posting';
-    const label = WORK_MODE_LABELS[mode] || 'Unknown';
-    return `<div class="work-mode ${esc(mode)}" title="${tip}">${esc(label)}${guessed ? '?' : ''}</div>` +
-        (mode === 'remote' ? '' : `<div class="job-location">${esc(job.location || 'Location not listed')}</div>`);
-}
-
 function shortDate(iso) {
     if (!iso) return '';
     // Plain dates ("2026-11-20", or midnight UTC as sites send posting dates) are calendar days,
@@ -150,35 +138,7 @@ function closingSoon(job) {
     return ['new', 'interested'].includes(job.status) && days !== null && days >= 0 && days <= 3;
 }
 
-function closesText(iso) {
-    const days = closingDays(iso);
-    if (days === null) return '';
-    if (days < 0) return `closed ${shortDate(iso)}`;
-    if (days === 0) return 'closes today';
-    return days <= 14 ? `closes in ${days} day${days === 1 ? '' : 's'}` : `closes ${shortDate(iso)}`;
-}
-
 const INTEREST_LABELS = { high: 'High', medium: 'Medium', low: 'Low' };
-
-// High / Medium / Low for a job marked Interested or Applied. Clicking the current level clears it.
-function interestChooser(job) {
-    return `<div class="interest-chooser" onclick="event.stopPropagation()">
-        <span>Interest:</span>
-        ${Object.entries(INTEREST_LABELS).map(([key, label]) => `<button class="interest-opt ${key} ${job.interest_level === key ? 'on' : ''}"
-            onclick="setInterest(event, ${job.id}, '${key}', '${esc(job.interest_level || '')}')">${label}</button>`).join('')}
-    </div>`;
-}
-
-async function setInterest(event, jobId, level, current) {
-    event.stopPropagation();
-    await updateJob(jobId, { interest_level: current === level ? null : level });
-}
-
-// One-click flags on the job card (Interested / Applied / Not a fit). Clicking the active one clears it back to "new".
-async function toggleFlag(event, jobId, status, current) {
-    event.stopPropagation();
-    await setStatus(jobId, current === status ? 'new' : status, current);
-}
 
 // Today as "2026-12-19" (her calendar day, not UTC).
 function todayIso() {
@@ -423,6 +383,13 @@ function notFitTag(job) {
         label && job.not_fit_notes ? ' <span class="has-notes" aria-label="has notes">✎</span>' : ''}</button> `;
 }
 
+// The Not a fit reasons as plain text, for a closed card (KAN-65); hover for the notes.
+function notFitText(job) {
+    const label = notFitLabels(job);
+    return `<span class="badge not-fit-reason ${label ? '' : 'missing'}"${job.not_fit_notes ? ` title="${esc('Notes: ' + job.not_fit_notes)}"` : ''}>${
+        label ? 'Why: ' + esc(label) : 'No reason given'}${label && job.not_fit_notes ? ' <span class="has-notes" aria-label="has notes">✎</span>' : ''}</span> `;
+}
+
 // A popup reused by the windows below (created once, hidden between uses).
 function modalBox(id) {
     let modal = document.getElementById(id);
@@ -612,7 +579,9 @@ function renderStatusTabs(counts) {
     const tabs = [{ key: '', label: 'All', n: total }]
         .concat(state.statuses.map(s => ({ key: s, label: STATUS_LABELS[s] || s, n: counts[s] || 0 })));
     document.getElementById('statusTabs').innerHTML = tabs.map(t => `
-        <span class="status-tab ${t.key === state.status ? 'active' : ''}" onclick="setStatusFilter('${t.key}')">
+        <span class="status-tab ${t.key === state.status ? 'active' : ''}" onclick="setStatusFilter('${t.key}')"${t.key ? `
+              ondragover="dragOverStatus(event, this)" ondragleave="this.classList.remove('drop-here')"
+              ondrop="dropOnStatus(event, '${t.key}')"` : ''}>
             ${esc(t.label)} (${t.n})
         </span>`).join('');
 }
@@ -1285,50 +1254,119 @@ async function loadJobs() {
     if (state.openJobId && jobs.some(j => j.id === state.openJobId)) openJob(state.openJobId, false);
 }
 
+// A closed job (KAN-65), laid out as in Jen's mockup: company, title, location, pay and status on the left; Interest
+// and the rank numbers in the middle; the tags, the listing's benefits and the dates for its status on the right.
+// Nothing on it is a link or a button: clicking anywhere opens the job, and dragging it onto one of the status
+// tabs above the list changes its status (asking the same things the Status dropdown asks).
 function renderJobSummary(job) {
     const salary = salaryText(job);
-    const closes = closesText(job.closes_at);
-    const interested = job.status === 'interested', applied = job.status === 'applied', notFit = job.status === 'not_a_fit';
+    const interest = job.status !== 'new' && job.interest_level ? `<div class="jc-interest">
+            <span class="jc-label">Interest</span>
+            <span class="interest-pill ${esc(job.interest_level)}">${esc(INTEREST_LABELS[job.interest_level] || job.interest_level)}</span>
+        </div>` : '';
+    const r = job.rank, num = n => (n === null || n === undefined) ? '–' : n;
+    const ranks = hasRank(job) ? `<div class="jc-ranks" title="Rank 1 = best fit">
+            <div>Overall: ${num(r.overall)}</div>
+            <div><span class="jc-rank-label">Qualify</span>: ${num(r.qualify)}</div>
+            <div><span class="jc-rank-label">Interest</span>: ${num(r.interest)}</div>
+            <div>Salary Rating: ${num(r.salary)}</div>
+        </div>` : '';
+    const dates = closedCardDates(job);
     return `
-    <div class="job status-${esc(job.status)}${closingSoon(job) ? ' closing-soon' : ''}" id="job-${job.id}">
+    <div class="job status-${esc(job.status)}${closingSoon(job) ? ' closing-soon' : ''}" id="job-${job.id}"
+         draggable="true" ondragstart="dragJob(event, ${job.id}, '${esc(job.status)}')" ondragend="dragJobEnd()">
         <div class="job-summary" onclick="toggleJob(${job.id})">
-            <div>
+            <div class="jc-main">
+                <div class="jc-company">${esc(job.company || 'Unknown company')}</div>
                 <div class="job-title">${esc(job.title)}</div>
-                <div class="job-sub">${esc(job.company || 'Unknown company')}</div>
-                ${job.employment_type ? `<span class="badge">${esc(job.employment_type)}</span> ` : ''}
-                ${job.req_number ? `<span class="badge req" title="Requisition / posting number">Req ${esc(job.req_number)}</span> ` : ''}
-                ${job.added_by_hand ? '<span class="badge by-hand" title="Added from its listing link">Added by hand</span> ' : ''}
-                ${job.found_where ? `<span class="badge found" title="Where you found this job">Found: ${esc(job.found_where)}</span> ` : ''}
-                ${job.has_description ? '' : '<span class="badge no-desc" title="No job description saved yet">No description</span> '}
-                ${job.missing_benefits && job.missing_benefits.length ? `<span class="badge no-desc" title="Add them with the company's Benefits button">${job.missing_benefits.length === 4 ? 'No benefits' : 'No ' + esc(job.missing_benefits.join(', '))} rating${job.missing_benefits.length === 1 ? '' : 's'}</span> ` : ''}
-                ${['interviewing', 'offer', 'accepted', 'offer_declined', 'rejected'].includes(job.status)
-                    ? `<span class="badge status-badge ${esc(job.status)}">${esc(STATUS_LABELS[job.status] || job.status)}</span>` : ''}
-                ${notFit ? notFitTag(job) : ''}
-                <div class="flag-buttons">
-                    <button class="flag ${interested ? 'on interested' : ''}" onclick="toggleFlag(event, ${job.id}, 'interested', '${esc(job.status)}')">★ Interested</button>
-                    <button class="flag ${applied ? 'on applied' : ''}" onclick="toggleFlag(event, ${job.id}, 'applied', '${esc(job.status)}')">✓ Applied${applied && job.applied_at ? ' ' + esc(shortDate(job.applied_at).replace(`, ${new Date().getFullYear()}`, '')) : ''}</button>
-                    <button class="flag ${notFit ? 'on not-fit' : ''}" onclick="toggleFlag(event, ${job.id}, 'not_a_fit', '${esc(job.status)}')">✕ Not a fit</button>
-                    ${job.company && !job.saved_company_id ? `<button class="flag save-co-btn" title="Add ${esc(job.company)} to your saved companies" onclick="saveJobCompany(event, ${job.id})">+ Save company</button>` : ''}
-                </div>
-                ${interested || applied ? interestChooser(job) : ''}
+                ${job.location ? `<div class="jc-location">${esc(job.location)}</div>` : ''}
+                ${salary ? `<div class="salary" title="${esc(job.salary_text || '')}">${esc(salary)}</div>` : ''}
+                <div class="jc-status"><span class="jc-label">Status</span>${esc(STATUS_LABELS[job.status] || job.status)}</div>
             </div>
-            ${rankColumn(job)}
-            <div class="job-side">
-                ${salary ? `<div class="salary" title="${esc(job.salary_text || '')}">${esc(salary)}</div>` : '<div class="no-pay">pay not listed</div>'}
-                <div>${job.posted_at ? 'posted ' + esc(shortDate(job.posted_at)) : ''}</div>
-                ${closes ? `<div class="${closes.startsWith('closed') ? 'closed' : 'closes'}">${esc(closes)}</div>` : ''}
-                ${workModeBlock(job)}
+            <div class="jc-middle">${interest}${ranks}</div>
+            <div class="jc-side">
+                <div class="jc-side-top">
+                    <div class="oj-tags">${listingTagsHtml(job, true)}</div>
+                    ${listingBenefitsHtml(job, true)}
+                </div>
+                ${dates.length ? `<dl class="jc-dates">${dates.map(([label, value]) =>
+                    `<div><dt>${esc(label)}</dt><dd>${value}</dd></div>`).join('')}</dl>` : ''}
             </div>
         </div>
-        <div class="job-detail hidden" id="detail-${job.id}"></div>
+        <div class="job-detail hidden" id="detail-${job.id}" onclick="closeOnBackground(event, ${job.id})"></div>
     </div>`;
+}
+
+// The dates at the bottom right of a closed card, by status (KAN-65): [label, html] pairs.
+//   New, Interested, Not a fit: Date Posted and Closing Date
+//   Applied: Resume Submitted, and Cover Letter Submitted when a cover letter was sent
+//   Rejected: Response to Resume
+//   Interviewing: every interview dated today or later; when they're all in the past, only the last one
+//   Offer, Offer Declined and Accepted: Offer Extended
+function closedCardDates(job) {
+    const date = iso => iso ? esc(shortDate(iso)) : NOT_SPECIFIED;
+    switch (job.status) {
+        case 'new': case 'interested': case 'not_a_fit':
+            return [['Date Posted', date(job.posted_at)],
+                    ['Closing Date', closingDays(job.closes_at) === null ? NOT_SPECIFIED : date(job.closes_at)]];
+        case 'applied':
+            return [['Resume Submitted', date(job.resume_submitted)]]
+                .concat(job.resume_submitted && job.cover_letter ? [['Cover Letter Submitted', date(job.resume_submitted)]] : []);
+        case 'rejected':
+            return [['Response to Resume', date(job.response_date)]];
+        case 'interviewing': {
+            const today = todayIso();
+            const dated = [1, 2, 3, 4].filter(n => job[`interview${n}_at`])
+                .map(n => [`Interview ${n}`, job[`interview${n}_at`]]);
+            if (!dated.length) return [['Interview 1', NOT_SPECIFIED]];
+            const coming = dated.filter(([, at]) => at.slice(0, 10) >= today);
+            return (coming.length ? coming : dated.slice(-1)).map(([label, at]) => [label, date(at)]);
+        }
+        case 'offer': case 'offer_declined': case 'accepted':
+            return [['Offer Extended', date(job.offer_extended)]];
+        default:
+            return [];
+    }
+}
+
+// Dragging a closed job onto a status tab (KAN-65). The tabs light up while a job is being dragged.
+state.draggedJob = null;
+
+function dragJob(event, jobId, status) {
+    state.draggedJob = { id: jobId, status };
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', String(jobId));
+    document.getElementById('statusTabs').classList.add('dragging');
+}
+
+function dragJobEnd() {
+    state.draggedJob = null;
+    document.getElementById('statusTabs').classList.remove('dragging');
+    document.querySelectorAll('.status-tab.drop-here').forEach(t => t.classList.remove('drop-here'));
+}
+
+function dragOverStatus(event, tab) {
+    if (!state.draggedJob) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    tab.classList.add('drop-here');
+}
+
+async function dropOnStatus(event, status) {
+    event.preventDefault();
+    const job = state.draggedJob;
+    dragJobEnd();
+    if (!job || job.status === status) return;
+    await setStatus(job.id, status, job.status);
 }
 
 function toggleJob(jobId) {
     const detail = document.getElementById(`detail-${jobId}`);
     if (!detail.classList.contains('hidden')) {
         detail.classList.add('hidden');
-        document.getElementById(`job-${jobId}`).classList.remove('open');
+        const card = document.getElementById(`job-${jobId}`);
+        card.classList.remove('open');
+        card.draggable = true;
         state.openJobId = null;
         return;
     }
@@ -1353,7 +1391,7 @@ const JOB_TOGGLES = [['notes', 'Notes'], ['description', 'Job Description'], ['r
 async function openJob(jobId, closeOthers) {
     if (closeOthers) {
         document.querySelectorAll('.job-detail').forEach(d => d.classList.add('hidden'));
-        document.querySelectorAll('.job.open').forEach(j => j.classList.remove('open'));
+        document.querySelectorAll('.job.open').forEach(j => { j.classList.remove('open'); j.draggable = true; });
     }
     const fresh = closeOthers || state.openToggle.jobId !== jobId;
     state.openJobId = jobId;
@@ -1362,6 +1400,7 @@ async function openJob(jobId, closeOthers) {
     if (!card || !detail) return;
     if (fresh || !detail.innerHTML.trim()) detail.innerHTML = '<div class="empty">Loading...</div>';
     card.classList.add('open');
+    card.draggable = false;
     detail.classList.remove('hidden');
     // The list's copy has the rank and the tags' facts; the job's own copy has everything else.
     const listed = (state.listedJobs || []).find(j => j.id === jobId) || {};
@@ -1388,6 +1427,12 @@ async function openJob(jobId, closeOthers) {
         state.autoReloaded.add(job.id);
         autoFillDescription(job.id);
     }
+}
+
+// Clicking the open job's green background (not a box inside it) closes the job (KAN-65).
+function closeOnBackground(event, jobId) {
+    if (event.target.closest('.oj-box')) return;
+    toggleJob(jobId);
 }
 
 // Open one toggle (closing the one that was open), or close it when it's the open one.
@@ -1477,7 +1522,7 @@ function employmentLabel(text) {
 }
 
 // Tags, in Jen's order: work style, Full Time / Contractor, Added by Hand, where it was found, then the others.
-function listingTagsHtml(job) {
+function listingTagsHtml(job, closed = false) {
     const mode = job.work_mode || 'unknown';
     const guessed = job.work_mode && job.work_mode_source === 'description';
     const modeTip = !job.work_mode ? 'Work style not stated on the listing: check it, then set it with Edit'
@@ -1492,15 +1537,16 @@ function listingTagsHtml(job) {
         hasDescription(job) ? '' : '<span class="badge no-desc" title="No job description saved yet">No description</span>',
         missing.length ? `<span class="badge no-desc" title="Add them with the BENEFITS link">${missing.length === 4
             ? 'No benefits' : 'No ' + esc(missing.join(', '))} rating${missing.length === 1 ? '' : 's'}</span>` : '',
-        job.status === 'not_a_fit' ? notFitTag(job) : '',
+        job.status === 'not_a_fit' ? (closed ? notFitText(job) : notFitTag(job)) : '',
     ];
     return tags.filter(Boolean).join('');
 }
 
-// The benefits the listing mentions, as a list. The BENEFITS title opens the company's Benefits window.
-function listingBenefitsHtml(job) {
+// The benefits the listing mentions, as a list. On an open job the BENEFITS title opens the company's Benefits
+// window; on a closed card (closed = true) it's plain text.
+function listingBenefitsHtml(job, closed = false) {
     const tags = job.benefit_tags || [];
-    const title = job.company
+    const title = job.company && !closed
         ? `<a class="oj-benefits-title" onclick="openBenefits(${esc(JSON.stringify(job.company))}, ${job.id})"
               title="Open the ${esc(job.company)} - Benefits window">Benefits</a>`
         : '<span class="oj-benefits-title">Benefits</span>';
@@ -1763,6 +1809,8 @@ const MIN_DESCRIPTION = 200;  // same as the server: shorter counts as no descri
 state.autoReloaded = new Set();
 
 function hasDescription(job) {
+    // The list's copy of a job has no description, only whether it has one.
+    if (!('description' in job)) return !!job.has_description;
     return (job.description || '').trim().length >= MIN_DESCRIPTION;
 }
 
@@ -2051,22 +2099,6 @@ const UNRANKED = ['applied', 'rejected', 'not_a_fit', 'accepted', 'offer_decline
 
 function isRanked(job) {
     return !UNRANKED.includes(job.status);
-}
-
-function rankColumn(job) {
-    const r = job.rank;
-    if (!r) return '<div class="job-ranks"></div>';
-    const num = n => (n === null || n === undefined) ? '–' : n;
-    const link = (kind, label, value) => value === null || value === undefined
-        ? `<span class="rank-label">${label}</span>: ${num(value)}`
-        : `<a class="rank-link" title="${INSIGHTS_TITLES[kind]}" onclick="showRankSummary(event, ${job.id}, '${kind}')">${label}</a>: ${value}`;
-    return `
-        <div class="job-ranks" title="Rank 1 = best fit">
-            <div>Overall: ${num(r.overall)}</div>
-            <div>${link('qualify', 'Qualify', r.qualify)}</div>
-            <div>${link('interest', 'Interest', r.interest)}</div>
-            <div>Salary Rating: ${num(r.salary)}</div>
-        </div>`;
 }
 
 // Profile boxes on the page -> the names the server stores them under.

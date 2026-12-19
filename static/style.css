@@ -111,6 +111,9 @@ button.danger { background: #c0392b; }
     cursor: pointer;
 }
 .status-tab.active { background: #1f3a5f; color: #fff; }
+/* KAN-65: while a job is dragged, the tabs it can be dropped on are outlined; the one under it is filled */
+.status-tabs.dragging .status-tab[ondrop] { outline: 2px dashed #8aa4c8; outline-offset: 1px; }
+.status-tabs.dragging .status-tab.drop-here { background: #2d6cdf; color: #fff; outline-color: #2d6cdf; }
 .filter-row { display: flex; gap: 12px; align-items: center; }
 .filter-row input[type="text"], .filter-row #textFilter { flex: 1; margin: 0; }
 .filter-row label.check { margin: 0; white-space: nowrap; }
@@ -130,17 +133,17 @@ button.danger { background: #c0392b; }
     background: #fff;
     border-radius: 8px;
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
-    border-left: 4px solid #ccc;
+    border-left: 4px solid var(--status-color, #ccc);
 }
-.job.status-new { border-left-color: #00B050; }
-.job.status-interested { border-left-color: #f0ad4e; }
-.job.status-applied { border-left-color: #0072C8; }
-.job.status-interviewing { border-left-color: #8e44ad; }
-.job.status-offer { border-left-color: #28a745; }
-.job.status-accepted { border-left-color: #1e7e34; }
-.job.status-offer_declined { border-left-color: #6c757d; }
-.job.status-rejected { border-left-color: #000; }
-.job.status-not_a_fit { border-left-color: #A6A6A6; opacity: 0.75; }
+.job.status-new { --status-color: #00B050; }
+.job.status-interested { --status-color: #f0ad4e; }
+.job.status-applied { --status-color: #0072C8; }
+.job.status-interviewing { --status-color: #8e44ad; }
+.job.status-offer { --status-color: #28a745; }
+.job.status-accepted { --status-color: #1e7e34; }
+.job.status-offer_declined { --status-color: #6c757d; }
+.job.status-rejected { --status-color: #000; }
+.job.status-not_a_fit { --status-color: #A6A6A6; opacity: 0.75; }
 
 .job-summary {
     display: flex;
@@ -571,7 +574,12 @@ button.not-fit-option.on .tick { background: #1f3a5f; border-color: #1f3a5f; col
 
 /* An open job (KAN-58): Job listing box, Ranking summary and Opportunity timeline boxes, then the toggles */
 .job.open .job-summary { display: none; }
-.job.open .job-detail { border-top: none; }
+.job.open .job-detail { border-top: none; cursor: pointer; }
+/* KAN-65: an open job is light green with its status colour on both sides; the boxes in it stay light gray
+   (white while being edited), and clicking the green closes it */
+.job.open { background: #BBDFC2; border-right: 4px solid var(--status-color, #ccc); }
+.job.open .oj-box { cursor: auto; }
+.job.open .oj-box.editing { background: #fff; }
 .open-job { display: flex; flex-direction: column; gap: 10px; }
 .oj-box { border: 1px solid #e3e6ea; border-radius: 6px; padding: 10px 12px; margin: 0; background: #fafbfc; }
 .oj-top { display: grid; grid-template-columns: minmax(300px, 1fr) 2fr; gap: 10px; align-items: start; }
@@ -659,14 +667,40 @@ button.sidebar-toggle:hover { background: rgba(255, 255, 255, 0.15); filter: non
 .sidebar-icon::before { content: ""; position: absolute; top: 0; bottom: 0; left: 4px; border-left: 2px solid #fff; }
 .layout { grid-template-columns: 340px 1fr; }
 aside { display: flex; flex-direction: column; border-right: 3px solid #fff; padding-right: 17px; }
+/* KAN-66: the line runs the sidebar's full length: from just under the header to the bottom of the window,
+   whatever is open, and it stays there while the results scroll (the sidebar's own tools scroll inside it). */
+aside { height: calc(100vh - var(--header-h)); max-height: none; margin-top: -20px; padding-top: 20px; }
 aside .panel.open-tool { order: 1; }
 .layout.sidebar-hidden { grid-template-columns: 1fr; }
 .layout.sidebar-hidden aside { display: none; }
 .panel.collapsed .panel-head .buttons { display: none; }  /* Company Search's buttons show only when it's open */
 @media (max-width: 860px) {
     .layout { grid-template-columns: 1fr; }
-    aside { border-right: none; padding-right: 0; border-bottom: 3px solid #fff; }
+    aside { border-right: none; padding-right: 0; border-bottom: 3px solid #fff; height: auto; margin-top: 0; padding-top: 0; }
 }
 
 /* KAN-64: a required degree she doesn't have, with no "or equivalent experience", stands out */
 .insight-table tr.degree-required td:first-child { font-weight: 700; }
+
+/* A closed job (KAN-65), as in the mockup: details left, Interest and rank numbers in the middle,
+   tags / benefits / the status's dates on the right */
+.job[draggable="true"] .job-summary { cursor: pointer; }
+.job-summary .jc-main { flex: 1 1 0; min-width: 0; font-size: 13px; color: #333; line-height: 1.5; }
+.jc-company { font-weight: 700; font-size: 13px; text-transform: uppercase; letter-spacing: 0.03em; color: #1f2d3d; }
+.jc-main .job-title { font-size: 15px; color: #1f2d3d; }
+.jc-label { display: block; font-size: 11px; color: #666; }
+.jc-status { margin-top: 4px; }
+.jc-middle { flex: 0 0 150px; font-size: 13px; color: #333; line-height: 1.6; }
+.jc-interest { margin-bottom: 4px; }
+.interest-pill { display: inline-block; padding: 0 8px; border-radius: 10px; font-size: 11px; font-weight: 600; color: #fff; }
+.interest-pill.high { background: #c0392b; }
+.interest-pill.medium { background: #e67e22; }
+.interest-pill.low { background: #7f8c8d; }
+.jc-rank-label { color: #3b3fc4; font-style: italic; font-weight: 700; }
+.jc-side { flex: 0 0 360px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.jc-side-top { display: flex; gap: 10px; align-items: flex-start; }
+.jc-side .oj-benefits { margin-top: 0; }
+.jc-dates { display: flex; gap: 16px; margin: 0; }
+.jc-dates dt { font-size: 11px; color: #666; }
+.jc-dates dd { margin: 0; font-size: 14px; }
+@media (max-width: 900px) { .job-summary { flex-wrap: wrap; } .jc-side { flex-basis: auto; align-items: flex-start; } }
