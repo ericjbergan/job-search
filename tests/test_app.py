@@ -2157,6 +2157,30 @@ class DegreeInsightsTests(FreshDbTest):
         self.assertEqual([q["degree"] for q in m["qualifications"]], [True, False])
 
 
+class AddInterestTests(FreshDbTest):
+    """KAN-68: "+" on a No Interest Level Found point."""
+    def test_adds_to_list_moves_point_and_keeps_reads_fresh(self):
+        from jobsearch import ranking
+        ids =RankingTests.add_jobs(self)
+        self.client.post("/api/profile", json={"resume": "Business analyst", "likes": "Requirements gathering"})
+        profile = db.get_profile()
+        for jid in ids.values():
+            job = db.get_job(jid)
+            db.save_match_ai(jid, ranking._ai_hash(profile, job.get("description") or ""), 50, 50, {"interest_points": [
+                {"text": "Build Tableau dashboards", "level": "none"}, {"text": "Gather requirements", "level": "likes"}]})
+        jid = ids["BA remote"]
+        m = self.client.post(f"/api/jobs/{jid}/interest", json={"text": "Build Tableau dashboards", "level": "likes"}).get_json()
+        self.assertEqual([p["level"] for p in m["interest_points"]], ["likes", "likes"])
+        self.assertEqual(db.get_profile()["likes"], "Requirements gathering\nBuild Tableau dashboards")
+        self.assertEqual(ranking.rank()["needs_ai"], 0)   # no job needs reading again
+        other = next(v for k, v in ids.items() if k != "BA remote")
+        self.assertEqual(db.get_matches([other])[other]["details"]["interest_points"][0]["level"], "none")
+        # Adding it again doesn't repeat the line; a bad level is refused.
+        self.client.post(f"/api/jobs/{jid}/interest", json={"text": "Build Tableau dashboards", "level": "likes"})
+        self.assertEqual(db.get_profile()["likes"].count("Tableau"), 1)
+        self.assertEqual(self.client.post(f"/api/jobs/{jid}/interest", json={"text": "x", "level": "love"}).status_code, 400)
+
+
 class InterestsMixTests(unittest.TestCase):
     """Interests score = the job's mix of work, weighted by which of her lists it falls in."""
 

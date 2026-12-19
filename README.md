@@ -33,11 +33,16 @@ A small Flask app for running job searches on demand and tracking the results in
     date), **Interview Details** (once Interview 1 has one: each interview with its notes beside it) and **Offer
     Details** (once Offer Extended has one: Offer Status and Offer Notes). Each box's Edit turns into Save Details
     and Cancel.
-  - An open job is light green (#BBDFC2) with its status colour on both sides; the boxes and toggles in it stay
-    light gray (white while being edited). Clicking the green, the company name or the job title closes the job.
+  - An open job has its status colour on both sides and a background by status (KAN-69): New light green, Interested
+    light orange, Applied light blue, Interviewing light purple, Offer and Accepted light brown (with brown borders),
+    Offer Declined light gray, Rejected white, Not a fit medium gray (with black borders). Every status has the same
+    layout, open or closed. The boxes and toggles in it stay light gray (white while being edited). Clicking the
+    background, the company name or the job title closes the job. Changing a job's status closes every open job
+    and toggle (KAN-72).
     The gray line of extra facts (pay as posted, found via, also on other sites, first and last seen) is no longer
     shown; those are still saved.
-- **A closed job** (KAN-65), as in the mockup: the company, job title, location, pay and status on the left;
+- **A closed job** (KAN-65), as in the mockup: the company, job title, reference number (KAN-70), location, pay
+  and status on the left;
   Interest (when set, not on New jobs) and the rank numbers in the middle; on the right the same tags as an open job,
   the benefits the listing mentions, and under them the dates for its status:
   - New, Interested, Not a fit: Date Posted and Closing Date ("not specified" when blank)
@@ -101,11 +106,15 @@ job except Applied, Rejected and Not a fit gets rank numbers, shown in the middl
   (only when Rank Jobs is clicked, never on its own), and the jobs are ranked 1 = best. Click the label
   (or the link in an opened job's Ranking) for **Qualification Insights**, every qualification in the listing
   marked Full match, Partial Match or No match, or **Interest Insights**, every job summary point marked
-  Work you like, Fine in small doses, Keep to a minimum or No Interest Level Found. Qualification Insights is a table,
-  least-wanted first, each row colored by its level. A line that requires a degree (Bachelor's, Master's, MBA,
+  Work you like, Fine in small doses, Keep to a minimum or No Interest Level Found. Both windows group the lines,
+  least-wanted first (No match, Partial Match, Full match; or by interest level under **Responsibilities**), each
+  group with its name in a gray bar across the top and its share of the listing's lines on the left (Qualification
+  Insights laid out this way in KAN-67). A qualification that requires a degree (Bachelor's, Master's, MBA,
   PhD...) with no way around it ("or equivalent experience", "or 4 years of experience", "preferred") counts as No
-  match and is listed first, in bold (KAN-64). Interest Insights groups the points under **Responsibilities** by
-  level, least-wanted first, each group with its name across the top and its share of the listing's points on the left.
+  match and is listed first, in bold (KAN-64).
+  Each No Interest Level Found line has a red **+** (KAN-68): pick Work you like, Fine in small doses or Keep to a
+  minimum and Save, and the line moves to that group and is added to that list in Resume & Interests. Jobs already
+  read keep their reads (no new AI reads); the added line counts for jobs read from then on.
   Jobs ranked before Insights existed are read once more the next time Rank Jobs is clicked, or right away
   with the window's **Read this listing now** button (one AI read).
 - **Salary Rating** on the top of the pay range: 5 = $135k+, 4 = $125-135k, 3 = not listed,

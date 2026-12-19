@@ -1254,7 +1254,8 @@ async function loadJobs() {
     if (state.openJobId && jobs.some(j => j.id === state.openJobId)) openJob(state.openJobId, false);
 }
 
-// A closed job (KAN-65), laid out as in Jen's mockup: company, title, location, pay and status on the left; Interest
+// A closed job (KAN-65), laid out as in Jen's mockup: company, title, reference number (KAN-70), location, pay and
+// status on the left; Interest
 // and the rank numbers in the middle; the tags, the listing's benefits and the dates for its status on the right.
 // Nothing on it is a link or a button: clicking anywhere opens the job, and dragging it onto one of the status
 // tabs above the list changes its status (asking the same things the Status dropdown asks).
@@ -1279,6 +1280,7 @@ function renderJobSummary(job) {
             <div class="jc-main">
                 <div class="jc-company">${esc(job.company || 'Unknown company')}</div>
                 <div class="job-title">${esc(job.title)}</div>
+                ${job.req_number ? `<div class="jc-ref">${esc(job.req_number)}</div>` : ''}
                 ${job.location ? `<div class="jc-location">${esc(job.location)}</div>` : ''}
                 ${salary ? `<div class="salary" title="${esc(job.salary_text || '')}">${esc(salary)}</div>` : ''}
                 <div class="jc-status"><span class="jc-label">Status</span>${esc(STATUS_LABELS[job.status] || job.status)}</div>
@@ -2051,6 +2053,11 @@ async function fillMissingDescriptions(button) {
 async function updateJob(jobId, fields) {
     try {
         await api(`/api/jobs/${jobId}`, { method: 'PATCH', body: fields });
+        // A status change closes every open job and its toggles (KAN-72); the list reloads with them all closed.
+        if ('status' in fields) {
+            state.openJobId = null;
+            state.openToggle = { jobId: null, name: null };
+        }
         if ('status' in fields || 'interest_level' in fields || 'not_fit_reason' in fields || 'not_fit_notes' in fields) {
             await loadMeta();
             await loadJobs();
@@ -2265,37 +2272,77 @@ const POINT_LEVEL_LABELS = { likes: 'Work you like', ok: 'Fine in small doses (n
 // Rows listed least-wanted first, as in her mockup (KAN-61).
 const INSIGHT_ORDER = { level: ['none', 'minimal', 'ok', 'likes'], match: ['none', 'partial', 'full'] };
 
-// One table: each point and its level, the row colored by level (KAN-61).
-// A line requiring a degree with no "or equivalent experience" (KAN-64) counts as No match, whatever the AI
-// thought, and heads the No match rows in bold.
-function insightsTable(heading, column, items, key, labels) {
-    const order = INSIGHT_ORDER[key];
-    const stressed = item => key === 'match' && item.degree;
-    items = items.map(item => stressed(item) ? { ...item, match: 'none' } : item);
-    const rank = item => { const i = order.indexOf(item[key]); return (i < 0 ? order.length : i) * 2 + (stressed(item) ? 0 : 1); };
-    const rows = items.map((item, i) => [item, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]);
-    return `<div class="insight-box"><h4>${heading}</h4><table class="insight-table">
-        <thead><tr><th>${column}</th><th>Status</th></tr></thead>
-        <tbody>${rows.map(([item]) => `<tr class="${esc(key)}-${esc(item[key])}${stressed(item) ? ' degree-required' : ''}"><td>${esc(item.text)}</td>
-            <td class="insight-status">${esc(labels[item[key]] || item[key])}</td></tr>`).join('')}</tbody></table></div>`;
-}
-
-// Interest Insights (KAN-57 returned, her updated mockup): the points grouped by level, least-wanted first.
-// Each group has its name across the top and, on the left, its share of the listing's points.
+// Both Insights windows (Interest: KAN-57/61; Qualification: KAN-67, laid out the same way): the lines grouped
+// by level or match, least-wanted first. Each group has its name in a gray bar across the top and, on the left,
+// its share of the listing's lines. A qualification requiring a degree with no "or equivalent experience" (KAN-64)
+// counts as No match, whatever the AI thought, and heads the No match group in bold.
 const POINT_GROUP_LABELS = { none: 'No Interest Level Found', minimal: 'Keep to a minimum',
                              ok: 'Fine in small doses', likes: 'Work you like' };
 
-function insightsGroups(heading, points) {
-    const total = points.length;
-    const groups = INSIGHT_ORDER.level.concat(points.map(p => p.level).filter(l => !INSIGHT_ORDER.level.includes(l)))
-        .filter((l, i, all) => all.indexOf(l) === i)
-        .map(level => [level, points.filter(p => p.level === level)]).filter(([, items]) => items.length);
-    return `<div class="insight-box"><h4>${heading}</h4>${groups.map(([level, items]) => `
-        <table class="insight-group level-${esc(level)}">
-            <thead><tr><th colspan="2">${esc(POINT_GROUP_LABELS[level] || level)}</th></tr></thead>
-            <tbody>${items.map((p, i) => `<tr>${i === 0
-                ? `<td class="insight-pct" rowspan="${items.length}">${Math.round(100 * items.length / total)}%</td>` : ''}
-                <td>${esc(p.text)}</td></tr>`).join('')}</tbody></table>`).join('')}</div>`;
+function insightsGroups(heading, items, key = 'level', jobId = null) {
+    const labels = key === 'match' ? QUAL_MATCH_LABELS : POINT_GROUP_LABELS;
+    const stressed = item => key === 'match' && !!item.degree;
+    items = items.map(item => stressed(item) ? { ...item, match: 'none' } : item);
+    const total = items.length;
+    const groups = INSIGHT_ORDER[key].concat(items.map(p => p[key]).filter(v => !INSIGHT_ORDER[key].includes(v)))
+        .filter((v, i, all) => all.indexOf(v) === i)
+        .map(value => [value, items.filter(p => p[key] === value)
+            .map((p, i) => [p, i]).sort((a, b) => (stressed(b[0]) - stressed(a[0])) || a[1] - b[1]).map(([p]) => p)])
+        .filter(([, list]) => list.length);
+    return `<div class="insight-box">${heading ? `<h4>${heading}</h4>` : ''}${groups.map(([value, list]) => `
+        <table class="insight-group ${esc(key)}-${esc(value)}">
+            <thead><tr><th colspan="2">${esc(labels[value] || value)}</th></tr></thead>
+            <tbody>${list.map((p, i) => `<tr${stressed(p) ? ' class="degree-required"' : ''}>${i === 0
+                ? `<td class="insight-pct" rowspan="${list.length}">${Math.round(100 * list.length / total)}%</td>` : ''}
+                <td class="insight-text">${key === 'level' && value === 'none' && jobId !== null
+                    ? `<button type="button" class="interest-plus" title="Add to your interests" data-text="${esc(p.text)}"
+                        onclick="addInterestPoint(${jobId}, this.dataset.text)">+</button>` : ''}${esc(p.text)}</td></tr>`).join('')}</tbody></table>`).join('')}</div>`;
+}
+
+// KAN-68: "+" on a No Interest Level Found point asks which level it is for her. Save adds it to that list in
+// Resume & Interests and moves it to that group here. Jobs already read keep their reads: the new line counts
+// for jobs read from now on.
+const INTEREST_CHOICES = [['likes', 'Work you like'], ['ok', 'Fine in small doses'], ['minimal', 'Keep to a minimum']];
+
+function askInterestLevel(text) {
+    const modal = modalBox('interestLevelModal');
+    return new Promise(resolve => {
+        const onKey = e => { if (e.key === 'Escape') done(null); };
+        const done = value => { modal.classList.add('hidden'); document.removeEventListener('keydown', onKey); resolve(value); };
+        document.addEventListener('keydown', onKey);
+        modal.onclick = e => { if (e.target === modal) done(null); };
+        modal.innerHTML = `<div class="rank-modal-box link-box" role="dialog" aria-label="Add to your interests">
+            <div class="rank-modal-head"><h3>Add to your interests</h3></div>
+            <p class="interest-level-text">${esc(text)}</p>
+            <div class="hint">How do you feel about this work? It's added to that list in Resume &amp; Interests.</div>
+            <div class="interest-level-choices">${INTEREST_CHOICES.map(([v, l]) =>
+                `<label><input type="radio" name="interestLevel" value="${v}"> ${esc(l)}</label>`).join('')}</div>
+            <div class="link-buttons">
+                <button type="button" class="small interest-save" disabled>Save</button>
+                <button type="button" class="small secondary interest-cancel">Cancel</button>
+            </div>
+        </div>`;
+        const save = modal.querySelector('.interest-save');
+        modal.querySelectorAll('input[name=interestLevel]').forEach(r => { r.onchange = () => { save.disabled = false; }; });
+        save.onclick = () => done(modal.querySelector('input[name=interestLevel]:checked').value);
+        modal.querySelector('.interest-cancel').onclick = () => done(null);
+        modal.classList.remove('hidden');
+    });
+}
+
+async function addInterestPoint(jobId, text) {
+    const level = await askInterestLevel(text);
+    if (!level) return;
+    try {
+        await api(`/api/jobs/${jobId}/interest`, { method: 'POST', body: { text, level } });
+    } catch (e) {
+        showMessage(e.message, true);
+        return;
+    }
+    const box = (PROFILE_BOXES.find(([, key]) => key === level) || [])[0];
+    if (box && document.getElementById(box)) document.getElementById(box).value = (await api('/api/profile'))[level] || '';
+    await showRankSummary(null, jobId, 'interest');
+    showMessage(`Added to ${INTEREST_CHOICES.find(([v]) => v === level)[1]}.`);
 }
 
 // A job read before the Insights came in has no list yet: offer to read it now (only on her click).
@@ -2331,7 +2378,7 @@ async function showRankSummary(event, jobId, kind) {
         const quals = m.qualifications || [];
         if (m.needs_ai && m.interest_points === null) body += insightsReadNow(jobId, kind, 'all the qualifications');
         body += quals.length
-            ? insightsTable('Qualifications', 'Qualification', quals, 'match', QUAL_MATCH_LABELS)
+            ? insightsGroups('', quals, 'match')
             : '<p class="hint">No qualifications read for this job yet.</p>';
     } else {
         const points = m.interest_points;
@@ -2345,7 +2392,7 @@ async function showRankSummary(event, jobId, kind) {
         }
         body += points === null || points === undefined
             ? insightsReadNow(jobId, kind, 'the job summary points')
-            : points.length ? insightsGroups('Responsibilities', points)
+            : points.length ? insightsGroups('Responsibilities', points, 'level', jobId)
                             : '<p class="hint">The listing has no job summary points to sort.</p>';
     }
     const title = INSIGHTS_TITLES[kind];

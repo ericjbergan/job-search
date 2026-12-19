@@ -1036,6 +1036,18 @@ def save_match_ai(job_id, ai_hash, skills_score, interests_score, details):
             (job_id, ai_hash, skills_score, interests_score, json.dumps(details), now_iso()))
 
 
+def update_match_read(job_id, ai_hash=None, details=None):
+    """Change a saved AI read without a new AI call (KAN-68: an interest she added from the Insights window)."""
+    sets, args = [], []
+    if ai_hash is not None:
+        sets.append("ai_hash = ?"); args.append(ai_hash)
+    if details is not None:
+        sets.append("details_json = ?"); args.append(json.dumps(details))
+    if sets:
+        with connect() as conn:
+            conn.execute(f"UPDATE job_match SET {', '.join(sets)} WHERE job_id = ?", (*args, job_id))
+
+
 def set_match_overrides(job_id, overrides):
     """Scores she set herself: {criterion: 0-100, or None/"" to go back to the calculated score}."""
     sets, args = [], []

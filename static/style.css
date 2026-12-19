@@ -139,11 +139,11 @@ button.danger { background: #c0392b; }
 .job.status-interested { --status-color: #f0ad4e; }
 .job.status-applied { --status-color: #0072C8; }
 .job.status-interviewing { --status-color: #8e44ad; }
-.job.status-offer { --status-color: #28a745; }
-.job.status-accepted { --status-color: #1e7e34; }
+/* KAN-69: every status gets the same layout; offers have brown borders and Not a fit black ones. */
+.job.status-offer, .job.status-accepted { --status-color: #663300; }
 .job.status-offer_declined { --status-color: #6c757d; }
 .job.status-rejected { --status-color: #000; }
-.job.status-not_a_fit { --status-color: #A6A6A6; opacity: 0.75; }
+.job.status-not_a_fit { --status-color: #000; }
 
 .job-summary {
     display: flex;
@@ -431,27 +431,13 @@ button.add-btn.small-add { font-size: 12px; padding: 4px 12px; margin-left: 6px;
 .rank-modal-head h3 { margin: 0; color: #1f3a5f; }
 .rank-modal-job { color: #666; font-size: 13px; margin: 2px 0 10px; }
 .rank-modal-box h4 { margin: 12px 0 4px; font-size: 13px; color: #1f3a5f; }
-/* Qualification / Interest Insights (KAN-57) */
-/* Insights windows (KAN-57/61): a Mix of work box, then a table of points colored by level. */
+/* Qualification / Interest Insights (KAN-57/61, KAN-67): the lines grouped by level or match. */
 .rank-modal-box.insights-modal { max-width: 860px; }
 .insight-box { border: 1px solid #e3e6ea; border-radius: 6px; background: #fafbfc; padding: 10px 12px; margin: 10px 0; }
 .insight-box h4 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.03em; }
 .insight-box h4.mix-title { text-transform: none; letter-spacing: 0; font-size: 14px; color: #1f3864; }
 .insight-box p { margin: 0 0 8px; font-size: 13px; }
-.insight-table { width: 100%; border-collapse: separate; border-spacing: 0 3px; font-size: 13px; }
-.insight-table th { text-align: left; font-weight: normal; color: #777; font-size: 12px; padding: 2px 8px; }
-.insight-table td { padding: 7px 8px; vertical-align: top; }
-.insight-table th:last-child, .insight-table td.insight-status { width: 34%; }
-.insight-table td.insight-status { font-weight: 600; }
-.insight-table tr.level-likes td, .insight-table tr.match-full td { background: #dcefe2; }
-.insight-table tr.level-likes .insight-status, .insight-table tr.match-full .insight-status { color: #1e6b34; }
-.insight-table tr.level-ok td, .insight-table tr.match-partial td { background: #fff3e0; }
-.insight-table tr.level-ok .insight-status, .insight-table tr.match-partial .insight-status { color: #8a4b00; }
-.insight-table tr.level-minimal td, .insight-table tr.match-none td { background: #fbe4e4; }
-.insight-table tr.level-minimal .insight-status, .insight-table tr.match-none .insight-status { color: #a12a1f; }
-.insight-table tr.level-none td { background: #e4e6ea; }
-.insight-table tr.level-none .insight-status { color: #333; }
-/* Interest Insights grouped by level (KAN-57 returned): name across the top, share on the left. */
+/* Each group: its name in a gray bar across the top, its share of the lines on the left. */
 .insight-group { width: 100%; border-collapse: separate; border-spacing: 0 2px; font-size: 13px; margin-bottom: 14px; }
 .insight-group:last-child { margin-bottom: 0; }
 .insight-group th { text-align: left; font-size: 12px; font-weight: 700; color: #222; background: #e9ecf1; padding: 6px 8px; }
@@ -461,7 +447,18 @@ button.add-btn.small-add { font-size: 12px; padding: 4px 12px; margin-left: 6px;
 .insight-group.level-minimal td { background: #fbe4e4; }
 .insight-group.level-ok td { background: #fff3e0; }
 .insight-group.level-likes td { background: #dcefe2; }
+.insight-group.match-none td { background: #fbe4e4; }
+.insight-group.match-partial td { background: #fff3e0; }
+.insight-group.match-full td { background: #dcefe2; }
 .insight-box .error-text { color: #a00000; margin-top: 6px; }
+/* KAN-68: "+" on a No Interest Level Found point, and the level picker it opens */
+.interest-plus { width: 18px; height: 18px; padding: 0; margin-right: 8px; border-radius: 50%; background: #c0392b; color: #fff;
+                 border: none; font-weight: 700; font-size: 14px; line-height: 18px; text-align: center; cursor: pointer; vertical-align: -1px; }
+.interest-plus:hover { background: #a93226; filter: none; }
+.interest-level-text { font-weight: 600; margin: 6px 0; }
+.interest-level-choices { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; }
+.rank-modal-box .interest-level-choices label { display: flex; flex-direction: row; align-items: center; gap: 8px; margin: 0; cursor: pointer; }
+.rank-modal-box .interest-level-choices input { width: auto; margin: 0; flex: 0 0 auto; }
 .mix-row { display: grid; grid-template-columns: 150px 1fr 40px; gap: 8px; align-items: center; font-size: 13px; margin: 3px 0; }
 .mix-bar { height: 8px; background: #edf0f4; border-radius: 4px; overflow: hidden; }
 .mix-bar span { display: block; height: 100%; }
@@ -575,9 +572,18 @@ button.not-fit-option.on .tick { background: #1f3a5f; border-color: #1f3a5f; col
 /* An open job (KAN-58): Job listing box, Ranking summary and Opportunity timeline boxes, then the toggles */
 .job.open .job-summary { display: none; }
 .job.open .job-detail { border-top: none; cursor: pointer; }
-/* KAN-65: an open job is light green with its status colour on both sides; the boxes in it stay light gray
+/* KAN-65: an open job has its status colour on both sides (background by status, KAN-69); the boxes in it stay light gray
    (white while being edited), and clicking the green closes it */
 .job.open { background: #BBDFC2; border-right: 4px solid var(--status-color, #ccc); }
+/* KAN-69: the open job's background goes by its status */
+.job.open.status-new { background: #D9F2D0; }
+.job.open.status-interested { background: #FFEAA7; }
+.job.open.status-applied { background: #E5F4FF; }
+.job.open.status-interviewing { background: #F0E5F7; }
+.job.open.status-offer, .job.open.status-accepted { background: #FFEEBD; }
+.job.open.status-offer_declined { background: #EAEAEA; }
+.job.open.status-rejected { background: #fff; }
+.job.open.status-not_a_fit { background: #BFBFBF; }
 .job.open .oj-box { cursor: auto; }
 .job.open .oj-box.editing { background: #fff; }
 .open-job { display: flex; flex-direction: column; gap: 10px; }
@@ -670,17 +676,20 @@ aside { display: flex; flex-direction: column; border-right: 3px solid #fff; pad
 /* KAN-66: the line runs the sidebar's full length: from just under the header to the bottom of the window,
    whatever is open, and it stays there while the results scroll (the sidebar's own tools scroll inside it). */
 aside { height: calc(100vh - var(--header-h)); max-height: none; margin-top: -20px; padding-top: 20px; }
+/* KAN-66 returned: at the very bottom of the list the page's 20px bottom padding pushed the sidebar up, leaving
+   the line 20px short; reaching into that padding keeps it to the bottom of the window. */
+aside { margin-bottom: -20px; }
 aside .panel.open-tool { order: 1; }
 .layout.sidebar-hidden { grid-template-columns: 1fr; }
 .layout.sidebar-hidden aside { display: none; }
 .panel.collapsed .panel-head .buttons { display: none; }  /* Company Search's buttons show only when it's open */
 @media (max-width: 860px) {
     .layout { grid-template-columns: 1fr; }
-    aside { border-right: none; padding-right: 0; border-bottom: 3px solid #fff; height: auto; margin-top: 0; padding-top: 0; }
+    aside { border-right: none; padding-right: 0; border-bottom: 3px solid #fff; height: auto; margin-top: 0; margin-bottom: 0; padding-top: 0; }
 }
 
 /* KAN-64: a required degree she doesn't have, with no "or equivalent experience", stands out */
-.insight-table tr.degree-required td:first-child { font-weight: 700; }
+.insight-group tr.degree-required td.insight-text { font-weight: 700; }
 
 /* A closed job (KAN-65), as in the mockup: details left, Interest and rank numbers in the middle,
    tags / benefits / the status's dates on the right */

@@ -329,6 +329,45 @@ def _read_and_save(profile, job):
     db.save_match_ai(job["id"], _ai_hash(profile, job["description"]), skills, interests, details)
 
 
+INTEREST_LIST_LEVELS = ("likes", "ok", "minimal")
+
+
+def add_interest(job_id, text, level):
+    """KAN-68: "+Interest" on a No Interest Level Found point. The point's text goes on the end of her list for
+    that level (Resume & Interests) and the point moves to that level in this job's Interest Insights.
+    The other jobs' reads stay as they are: the new line is for better Insights on jobs read from now on, so it
+    doesn't make Rank Jobs read every job again (a read that was up to date stays up to date)."""
+    if level not in INTEREST_LIST_LEVELS:
+        raise ValueError("Pick Work you like, Fine in small doses or Keep to a minimum")
+    text = " ".join(str(text or "").split())[:160]
+    if not text:
+        raise ValueError("No responsibility to add")
+    old = db.get_profile()
+    matches = db.get_matches()
+    if job_id not in matches:
+        raise LookupError("This job hasn't been read yet")
+    fresh = {}
+    for jid, m in matches.items():
+        job = db.get_job(jid)
+        if job and m.get("ai_hash") and m["ai_hash"] == _ai_hash(old, job.get("description") or ""):
+            fresh[jid] = job.get("description") or ""
+    lines = [l for l in (old.get(level) or "").splitlines() if l.strip()]
+    if text.lower() not in (l.strip().lower() for l in lines):
+        db.set_profile(**{level: "\n".join(lines + [text])})
+    new = db.get_profile()
+    for jid, desc in fresh.items():
+        db.update_match_read(jid, ai_hash=_ai_hash(new, desc))
+    details = matches[job_id].get("details") or {}
+    points = details.get("interest_points") or []
+    for p in points:
+        if p.get("text") == text and p.get("level") == "none":
+            p["level"] = level
+            break
+    details["interest_points"] = points
+    db.update_match_read(job_id, details=details)
+    return new
+
+
 def score_job(job_id):
     """Have the AI read one job now (KAN-61: the Insights window's "Read this listing now" for a job
     not read since the Insights came in). Only when she clicks, like Rank Jobs."""

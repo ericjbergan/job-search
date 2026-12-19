@@ -480,6 +480,19 @@ def _match_response(job_id):
     return jsonify({**job, "count": r["count"], "weights_order": order} if job else None)
 
 
+@app.route("/api/jobs/<int:job_id>/interest", methods=["POST"])
+def api_job_add_interest(job_id):
+    """KAN-68: add a No Interest Level Found point to her interest list at the level she picked."""
+    data = request.get_json() or {}
+    try:
+        ranking.add_interest(job_id, data.get("text"), data.get("level"))
+    except ValueError as e:
+        return _error(str(e))
+    except LookupError as e:
+        return _error(str(e), 404)
+    return _match_response(job_id)
+
+
 @app.route("/api/jobs/<int:job_id>/match/read", methods=["POST"])
 def api_job_match_read(job_id):
     """Have the AI read this one job now, then return its breakdown (the Insights window's button)."""
