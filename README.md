@@ -60,6 +60,11 @@ A small Flask app for running job searches on demand and tracking the results in
   and what the previous one was (latest change only), and, while the description is from the old site, that the two
   are from different websites. That note goes away once the description comes from the new link: Reload from
   listing, or pasting it in the box under the note. Search re-runs don't put the old link back.
+- **Search tools sidebar** (KAN-62): Company Search, JSearch, Resume & Interests and Skills & Certifications, all
+  closed when the app opens. Opening one closes the others and moves it below the closed ones; Company Search's
+  Check selected, Check all and + Add buttons show only while it's open. The button left of **Job Search** hides the
+  sidebar so the job list fills the page, and shows it again with the same tool still open. Nothing is remembered
+  between visits: the app always starts with the sidebar showing and every tool closed.
 - **Back up** saves a dated copy of `jobs.db` (`jobs-YYYY-MM-DD.db`, one per day) to a **Job Search backups** folder in OneDrive, which syncs it off the computer. Set `BACKUP_DIR` in `.env` to use a different folder. The database is never pushed to GitHub: the repo is public.
 
 ## Setup (Windows)
@@ -76,7 +81,7 @@ The database (`jobs.db`) is created on first run and loaded with the starter com
 ## Ranking jobs
 
 Paste the resume (or load a .docx/.txt) and the interests (three lists: work you like, fine in small doses,
-keep to a minimum) in the **Resume & interests** card, then click **Rank Jobs** above the job list. Every
+keep to a minimum) in the **Resume & Interests** card, then click **Rank Jobs** above the job list. Every
 job except Applied, Rejected and Not a fit gets rank numbers, shown in the middle of each job card:
 
 - **Qualify** and **Interest**: Claude Sonnet compares each listing with the resume and interest lists
@@ -84,7 +89,9 @@ job except Applied, Rejected and Not a fit gets rank numbers, shown in the middl
   (or the link in an opened job's Ranking) for **Qualification Insights**, every qualification in the listing
   marked Full match, Partial Match or No match, or **Interest Insights**, every job summary point marked
   Work you like, Fine in small doses, Keep to a minimum or No Interest Level Found. Qualification Insights is a table,
-  least-wanted first, each row colored by its level. Interest Insights groups the points under **Responsibilities** by
+  least-wanted first, each row colored by its level. A line that requires a degree (Bachelor's, Master's, MBA,
+  PhD...) with no way around it ("or equivalent experience", "or 4 years of experience", "preferred") counts as No
+  match and is listed first, in bold (KAN-64). Interest Insights groups the points under **Responsibilities** by
   level, least-wanted first, each group with its name across the top and its share of the listing's points on the left.
   Jobs ranked before Insights existed are read once more the next time Rank Jobs is clicked, or right away
   with the window's **Read this listing now** button (one AI read).
@@ -160,7 +167,7 @@ JSearch's free plan has a small monthly allowance with a hard cap (no overage ch
 
 ## Adding a company
 
-Click **+ Add** under Companies and paste the careers page URL. These are recognized automatically:
+Open **Company Search**, click **+ Add** and paste the careers page URL. These are recognized automatically:
 
 | Platform | Example URL |
 |---|---|

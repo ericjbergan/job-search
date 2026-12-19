@@ -648,3 +648,25 @@ a.oj-rank-label:hover { text-decoration: underline; }
 .oj-pairs dd { margin: 0; font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; min-height: 1em; }
 .oj-pairs label { margin: 0; }
 @media (max-width: 700px) { .oj-pairs { grid-template-columns: 1fr; } .oj-date-row { grid-template-columns: 1fr 1fr; } }
+
+/* Search tools sidebar (KAN-62): a white line between it and the results, a button left of "Job Search"
+   that hides / shows it, and one tool open at a time, moved below the closed ones. */
+.header-left { display: flex; align-items: center; gap: 12px; }
+button.sidebar-toggle { background: transparent; border: 1px solid rgba(255, 255, 255, 0.45); border-radius: 4px;
+                        padding: 5px 6px; line-height: 0; cursor: pointer; }
+button.sidebar-toggle:hover { background: rgba(255, 255, 255, 0.15); filter: none; }
+.sidebar-icon { display: inline-block; position: relative; width: 18px; height: 14px; border: 2px solid #fff; border-radius: 2px; }
+.sidebar-icon::before { content: ""; position: absolute; top: 0; bottom: 0; left: 4px; border-left: 2px solid #fff; }
+.layout { grid-template-columns: 340px 1fr; }
+aside { display: flex; flex-direction: column; border-right: 3px solid #fff; padding-right: 17px; }
+aside .panel.open-tool { order: 1; }
+.layout.sidebar-hidden { grid-template-columns: 1fr; }
+.layout.sidebar-hidden aside { display: none; }
+.panel.collapsed .panel-head .buttons { display: none; }  /* Company Search's buttons show only when it's open */
+@media (max-width: 860px) {
+    .layout { grid-template-columns: 1fr; }
+    aside { border-right: none; padding-right: 0; border-bottom: 3px solid #fff; }
+}
+
+/* KAN-64: a required degree she doesn't have, with no "or equivalent experience", stands out */
+.insight-table tr.degree-required td:first-child { font-weight: 700; }

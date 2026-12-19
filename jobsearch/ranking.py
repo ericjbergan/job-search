@@ -244,6 +244,27 @@ def qualifications_from(skills):
             for t in _phrases(skills.get(key), MAX_INSIGHTS)]
 
 
+# A qualification that requires a degree with no way around it (KAN-64): "Bachelor's degree in Finance"
+# counts; "Bachelor's degree or equivalent experience", "...or 4 years of experience" and "Master's
+# preferred" don't. Read from the qualification's own text, so jobs read before KAN-64 get it too.
+_DEGREE = re.compile(  # "Scrum Master" and "Bachelor's-level experience" aren't degrees
+    r"\b(bachelor(?![\w'\u2019]*-)|master(['\u2019]s|s\b|\s+of\b|\s+degree)|doctorate|doctoral|ph\.?\s?d\b|mba\b"
+    r"|associate(['\u2019]?s)?\s+degree"
+    r"|(college|university|4[- ]year|four[- ]year|undergraduate|graduate|advanced|related)\s+degree"
+    r"|degree\s+(in|from)\b)", re.IGNORECASE)
+_DEGREE_LETTERS = re.compile(r"\b(B\.A\.|B\.S\.|BA|BS)(?=\s*(/|\bin\b|\bdegree\b))")  # "BA" alone is a business analyst
+_DEGREE_WAY_AROUND = re.compile(
+    r"equivalen|in lieu|\bor\s+(an?\s+)?(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\+?\s+(or more\s+)?years?"
+    r"|\bor\s+((related|relevant|comparable|commensurate|similar|professional|work|practical|industry)\s+){0,2}experience"
+    r"|prefer|a plus|nice to have|desired|desirable|\bideally\b", re.IGNORECASE)
+
+
+def degree_required(text):
+    """True when a qualification line requires a degree and offers no alternative (equivalent experience etc.)."""
+    text = text or ""
+    return bool((_DEGREE.search(text) or _DEGREE_LETTERS.search(text)) and not _DEGREE_WAY_AROUND.search(text))
+
+
 def read_match(profile, description):
     """Ask the AI how a listing matches her resume and interests. -> (skills, interests, details)"""
     text = (f"=== RESUME\n{resume_for_ai(profile['resume'])[:MAX_TEXT]}\n\n"
@@ -287,7 +308,7 @@ def score_pending(limit=6, workers=3):
     jobs = rankable_jobs()
     profile, todo = jobs_needing_ai(jobs)
     if not profile["resume"]:
-        raise ai.AIError("Add the resume first (Resume & interests, in the sidebar)")
+        raise ai.AIError("Add the resume first (Resume & Interests, in the sidebar)")
     batch, errors = todo[:limit], []
 
     def one(job):
@@ -322,7 +343,7 @@ def score_job(job_id):
         raise ai.AIError("This job has no description to read: paste it in with Edit, or use Reload from listing")
     profile = db.get_profile()
     if not profile["resume"]:
-        raise ai.AIError("Add the resume first (Resume & interests, in the sidebar)")
+        raise ai.AIError("Add the resume first (Resume & Interests, in the sidebar)")
     _read_and_save(profile, job)
 
 
@@ -444,7 +465,7 @@ def rank():
         out[j["id"]] = {
             "parts": parts,
             "matched": d.get("matched", []), "partial": d.get("partial", []), "missing": d.get("missing", []),
-            "qualifications": qualifications_from(d) if m else [],
+            "qualifications": [dict(q, degree=degree_required(q["text"])) for q in qualifications_from(d)] if m else [],
             "interest_points": d.get("interest_points"),   # None: read before KAN-57, Rank Jobs again
             "work_mix": d.get("work_mix"),
             "needs_ai": j["id"] in stale_ids,

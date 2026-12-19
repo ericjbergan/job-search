@@ -691,22 +691,43 @@ async function withBusy(button, fn) {
     }
 }
 
-// --- collapsible sidebar cards ---------------------------------------------------------
-// Open/closed is remembered in this browser only (a viewing preference).
+// --- search tools sidebar (KAN-62) -----------------------------------------------------
+// One search tool open at a time: opening one closes the others, and the open one moves to the bottom
+// of the list (the closed ones stay above it, in the usual order). The sidebar itself can be hidden
+// with the button left of "Job Search"; the open tool stays open while it's hidden. Nothing is
+// remembered: the app always starts with the sidebar showing and every tool closed.
+const SIDEBAR_PANELS = ['companiesPanel', 'jsearchPanel', 'profilePanel', 'skillsPanel'];
 
 function togglePanel(id, open) {
     const panel = document.getElementById(id);
-    const collapse = open === undefined ? !panel.classList.contains('collapsed') : !open;
-    panel.classList.toggle('collapsed', collapse);
-    try { localStorage.setItem(`collapsed:${id}`, collapse ? '1' : ''); } catch (e) { /* private window */ }
+    const opening = open === undefined ? panel.classList.contains('collapsed') : !!open;
+    for (const other of SIDEBAR_PANELS) {
+        const p = document.getElementById(other);
+        const isOpen = other === id && opening;
+        p.classList.toggle('collapsed', !isOpen);
+        p.classList.toggle('open-tool', isOpen);
+    }
+    if (opening) toggleSidebar(true);  // opening a tool from elsewhere in the page shows the sidebar
 }
 
 function restorePanels() {
-    for (const id of ['jsearchPanel', 'companiesPanel', 'profilePanel', 'skillsPanel']) {
-        let collapsed = false;
-        try { collapsed = localStorage.getItem(`collapsed:${id}`) === '1'; } catch (e) { /* ignore */ }
-        document.getElementById(id).classList.toggle('collapsed', collapsed);
+    for (const id of SIDEBAR_PANELS) {
+        const p = document.getElementById(id);
+        p.classList.add('collapsed');
+        p.classList.remove('open-tool');
     }
+    toggleSidebar(true);
+}
+
+function toggleSidebar(show) {
+    const layout = document.getElementById('layout');
+    const showing = show === undefined ? layout.classList.contains('sidebar-hidden') : !!show;
+    layout.classList.toggle('sidebar-hidden', !showing);
+    const btn = document.getElementById('sidebarToggle');
+    const label = showing ? 'Hide the search tools' : 'Show the search tools';
+    btn.title = label;
+    btn.setAttribute('aria-label', label);
+    btn.setAttribute('aria-expanded', showing ? 'true' : 'false');
 }
 
 // Editing a saved search reuses the search form: fill it in and swap the buttons.
@@ -2111,7 +2132,7 @@ function updateRankButton() {
     const r = state.rankInfo;
     if (!r || btn.dataset.busy) return;
     btn.textContent = r.profile_ready && r.needs_ai ? `Rank Jobs (${r.needs_ai} to read)` : 'Rank Jobs';
-    btn.title = !r.profile_ready ? 'Add the resume first (Resume & interests, in the sidebar)'
+    btn.title = !r.profile_ready ? 'Add the resume first (Resume & Interests, in the sidebar)'
         : r.needs_ai ? `${state.matchingAI} reads the ${r.needs_ai} new or changed listing${r.needs_ai === 1 ? '' : 's'} against the resume and interests, then ranks every job`
         : 'Sort every job by overall rank';
 }
@@ -2122,7 +2143,7 @@ async function rankButtonClick(button) {
         togglePanel('profilePanel', true);
         document.getElementById('profilePanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
         document.getElementById('pResume').focus();
-        showMessage('Add the resume (and interests) in Resume & interests, click Save, then Rank Jobs.', true);
+        showMessage('Add the resume (and interests) in Resume & Interests, click Save, then Rank Jobs.', true);
         return;
     }
     if (r.needs_ai) await scoreJobs(button);
@@ -2213,13 +2234,17 @@ const POINT_LEVEL_LABELS = { likes: 'Work you like', ok: 'Fine in small doses (n
 const INSIGHT_ORDER = { level: ['none', 'minimal', 'ok', 'likes'], match: ['none', 'partial', 'full'] };
 
 // One table: each point and its level, the row colored by level (KAN-61).
+// A line requiring a degree with no "or equivalent experience" (KAN-64) counts as No match, whatever the AI
+// thought, and heads the No match rows in bold.
 function insightsTable(heading, column, items, key, labels) {
     const order = INSIGHT_ORDER[key];
-    const rank = item => { const i = order.indexOf(item[key]); return i < 0 ? order.length : i; };
+    const stressed = item => key === 'match' && item.degree;
+    items = items.map(item => stressed(item) ? { ...item, match: 'none' } : item);
+    const rank = item => { const i = order.indexOf(item[key]); return (i < 0 ? order.length : i) * 2 + (stressed(item) ? 0 : 1); };
     const rows = items.map((item, i) => [item, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]);
     return `<div class="insight-box"><h4>${heading}</h4><table class="insight-table">
         <thead><tr><th>${column}</th><th>Status</th></tr></thead>
-        <tbody>${rows.map(([item]) => `<tr class="${esc(key)}-${esc(item[key])}"><td>${esc(item.text)}</td>
+        <tbody>${rows.map(([item]) => `<tr class="${esc(key)}-${esc(item[key])}${stressed(item) ? ' degree-required' : ''}"><td>${esc(item.text)}</td>
             <td class="insight-status">${esc(labels[item[key]] || item[key])}</td></tr>`).join('')}</tbody></table></div>`;
 }
 

@@ -1913,7 +1913,8 @@ class RankingTests(FreshDbTest):
         m = self.client.get(f"/api/jobs/{ids['BA remote']}/match").get_json()
         self.assertTrue(m["needs_ai"])
         self.assertIsNone(m["interest_points"])
-        self.assertEqual(m["qualifications"], [{"text": "SQL", "match": "full"}, {"text": "Jira", "match": "none"}])
+        self.assertEqual(m["qualifications"], [{"text": "SQL", "match": "full", "degree": False},
+                                               {"text": "Jira", "match": "none", "degree": False}])
         with mock.patch.dict(os.environ, {"OPENAI_API_KEY": "test", "AI_MATCHING": "openai"}), \
                 mock.patch.object(ranking.ai, "json_answer", return_value=json.dumps(reply)) as fake:
             self.client.post("/api/ranking/score")
@@ -1923,7 +1924,7 @@ class RankingTests(FreshDbTest):
             self.assertEqual(fake.call_count, 3)                               # nothing changed: no more reads
         m = self.client.get(f"/api/jobs/{ids['BA remote']}/match").get_json()
         self.assertFalse(m["needs_ai"])
-        self.assertEqual(m["qualifications"], [
+        self.assertEqual([{k: v for k, v in q.items() if k != "degree"} for q in m["qualifications"]], [
             {"text": "5+ years as a business analyst", "match": "full"}, {"text": "Jira", "match": "none"},
             {"text": "Agile experience", "match": "partial"}, {"text": "SQL", "match": "none"}])
         self.assertEqual((m["matched"], m["partial"], m["missing"]),
@@ -2098,6 +2099,41 @@ class AIPackageTests(unittest.TestCase):
         with mock.patch.dict(os.environ, env), mock.patch.object(ai, "package_installed", return_value=False):
             with self.assertRaisesRegex(ai.AIError, "setup.bat"):
                 ai.web_answer("x", "y")
+
+
+class DegreeRequiredTests(unittest.TestCase):
+    """KAN-64: a qualification requiring a degree with no alternative is marked for Qualification Insights."""
+
+    def test_strict_degree_lines(self):
+        from jobsearch.ranking import degree_required
+        for text in ("Bachelor's degree in Business Administration", "Master's Degree required",
+                     "BS in Computer Science", "BA/BS in Finance or Accounting", "Four-year college degree",
+                     "Degree in Information Systems", "MBA", "PhD in Statistics or a related field",
+                     "Bachelor's degree (not stated in resume)", "Bachelor’s in Accounting", "Masters Degree",
+                     "Master of Business Administration"):
+            self.assertTrue(degree_required(text), text)
+
+    def test_degree_with_a_way_around_or_preferred(self):
+        from jobsearch.ranking import degree_required
+        for text in ("Bachelor's degree or equivalent experience", "Bachelor's degree or equivalent",
+                     "Bachelor's degree or 4+ years of relevant experience", "Bachelors or four years experience",
+                     "Degree in Finance, or related work experience", "Master's degree preferred",
+                     "MBA a plus", "In lieu of a degree, 6 years of experience", "Bachelor's degree desired",
+                     "5+ years as a business analyst", "High degree of accuracy", "Experience with MS Office",
+                     "Jira", "", None, "Certified Scrum Master", "Formal Scrum Master experience",
+                     "Bachelor's-level business analysis experience (7+ years)",
+                     "Consulting experience (internal enterprise BA, contracted via Hollstadt)"):
+            self.assertFalse(degree_required(text), text)
+
+
+class DegreeInsightsTests(FreshDbTest):
+    def test_match_endpoint_marks_degree_lines(self):
+        jid = RankingTests.add_jobs(self)["BA remote"]
+        db.save_match_ai(jid, "h", 50, 50, {"qualifications": [
+            {"text": "Bachelor's degree in Finance", "match": "none"},
+            {"text": "Bachelor's degree or equivalent experience", "match": "none"}]})
+        m = self.client.get(f"/api/jobs/{jid}/match").get_json()
+        self.assertEqual([q["degree"] for q in m["qualifications"]], [True, False])
 
 
 class InterestsMixTests(unittest.TestCase):

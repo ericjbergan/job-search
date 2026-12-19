@@ -285,7 +285,7 @@ def resume_data():
     path = profile_files.resume_path()
     if not path or not path.lower().endswith(".docx"):
         raise TailorError("Tailor resume needs the resume as a Word (.docx) file. "
-                          "Load one with \"Load resume file…\" in Resume & interests.")
+                          "Load one with \"Load resume file…\" in Resume & Interests.")
     with open(path, "rb") as f:
         return f.read()
 

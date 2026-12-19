@@ -8,80 +8,24 @@
 </head>
 <body>
     <header>
-        <h1>Job Search</h1>
+        <div class="header-left">
+            <button id="sidebarToggle" class="sidebar-toggle" type="button" onclick="toggleSidebar()"
+                    title="Hide the search tools" aria-label="Hide the search tools" aria-expanded="true">
+                <span class="sidebar-icon" aria-hidden="true"></span></button>
+            <h1>Job Search</h1>
+        </div>
         <div class="header-right">
             <span id="usage" class="usage"></span>
             <button id="backupBtn" class="secondary" onclick="backup()">Back up</button>
         </div>
     </header>
 
-    <div class="layout">
-        <aside>
-            <section class="panel collapsible" id="jsearchPanel">
-                <div class="panel-head">
-                    <h2 class="collapse-toggle" onclick="togglePanel('jsearchPanel')" title="Show or hide">
-                        <span class="chev">▾</span> JSearch</h2>
-                </div>
-                <div class="panel-body">
-                <h3 id="searchFormTitle">New JSearch</h3>
-                <input type="hidden" id="fEditId">
-                <form id="searchForm" onsubmit="return false;">
-                    <label>Search for
-                        <input id="fQuery" placeholder="e.g. business analyst" required>
-                    </label>
-                    <label>Location
-                        <input id="fLocation" placeholder="e.g. Chicago, IL (optional)">
-                    </label>
-                    <label class="check"><input type="checkbox" id="fRemote"> Remote only</label>
-                    <div class="row">
-                        <label>Posted
-                            <select id="fDatePosted">
-                                <option value="all">Any time</option>
-                                <option value="today">Today</option>
-                                <option value="3days">Last 3 days</option>
-                                <option value="week" selected>Last week</option>
-                                <option value="month">Last month</option>
-                            </select>
-                        </label>
-                        <label>Type
-                            <select id="fType">
-                                <option value="">Any</option>
-                                <option value="FULLTIME">Full-time</option>
-                                <option value="CONTRACTOR">Contract</option>
-                                <option value="PARTTIME">Part-time</option>
-                                <option value="INTERN">Internship</option>
-                            </select>
-                        </label>
-                        <label>Pages
-                            <select id="fPages">
-                                <option value="1" selected>1 (~10)</option>
-                                <option value="2">2 (~20)</option>
-                                <option value="3">3 (~30)</option>
-                            </select>
-                        </label>
-                    </div>
-                    <label><span id="fNameLabel">Save as (optional)</span>
-                        <input id="fName" placeholder="name for this saved search">
-                    </label>
-                    <div class="buttons" id="newSearchButtons">
-                        <button type="button" onclick="saveAndRun(this)">Save &amp; run</button>
-                        <button type="button" class="secondary" onclick="quickSearch(this)">Search once</button>
-                    </div>
-                    <div class="buttons hidden" id="editSearchButtons">
-                        <button type="button" onclick="saveSearchEdits(this, false)">Save changes</button>
-                        <button type="button" class="secondary" onclick="saveSearchEdits(this, true)">Save &amp; run</button>
-                        <button type="button" class="secondary" onclick="cancelSearchEdit()">Cancel</button>
-                    </div>
-                </form>
-                <h3 class="saved-heading">Saved searches</h3>
-                <ul id="savedSearches" class="saved-list"></ul>
-                </div>
-            </section>
-
+    <div class="layout" id="layout">
+        <aside id="sidebar">
             <section class="panel collapsible" id="companiesPanel">
                 <div class="panel-head">
                     <h2 class="collapse-toggle" onclick="togglePanel('companiesPanel')" title="Show or hide">
-                        <span class="chev">▾</span> Companies</h2>
+                        <span class="chev">▾</span> Company Search</h2>
                     <div class="buttons">
                         <button class="small" id="checkSelectedBtn" onclick="checkSelectedCompanies(this)" disabled>Check selected</button>
                         <button class="small secondary" id="checkAllBtn" onclick="checkAllCompanies(this)">Check all</button>
@@ -171,10 +115,71 @@
                 </div>
             </section>
 
+            <section class="panel collapsible" id="jsearchPanel">
+                <div class="panel-head">
+                    <h2 class="collapse-toggle" onclick="togglePanel('jsearchPanel')" title="Show or hide">
+                        <span class="chev">▾</span> JSearch</h2>
+                </div>
+                <div class="panel-body">
+                <h3 id="searchFormTitle">New JSearch</h3>
+                <input type="hidden" id="fEditId">
+                <form id="searchForm" onsubmit="return false;">
+                    <label>Search for
+                        <input id="fQuery" placeholder="e.g. business analyst" required>
+                    </label>
+                    <label>Location
+                        <input id="fLocation" placeholder="e.g. Chicago, IL (optional)">
+                    </label>
+                    <label class="check"><input type="checkbox" id="fRemote"> Remote only</label>
+                    <div class="row">
+                        <label>Posted
+                            <select id="fDatePosted">
+                                <option value="all">Any time</option>
+                                <option value="today">Today</option>
+                                <option value="3days">Last 3 days</option>
+                                <option value="week" selected>Last week</option>
+                                <option value="month">Last month</option>
+                            </select>
+                        </label>
+                        <label>Type
+                            <select id="fType">
+                                <option value="">Any</option>
+                                <option value="FULLTIME">Full-time</option>
+                                <option value="CONTRACTOR">Contract</option>
+                                <option value="PARTTIME">Part-time</option>
+                                <option value="INTERN">Internship</option>
+                            </select>
+                        </label>
+                        <label>Pages
+                            <select id="fPages">
+                                <option value="1" selected>1 (~10)</option>
+                                <option value="2">2 (~20)</option>
+                                <option value="3">3 (~30)</option>
+                            </select>
+                        </label>
+                    </div>
+                    <label><span id="fNameLabel">Save as (optional)</span>
+                        <input id="fName" placeholder="name for this saved search">
+                    </label>
+                    <div class="buttons" id="newSearchButtons">
+                        <button type="button" onclick="saveAndRun(this)">Save &amp; run</button>
+                        <button type="button" class="secondary" onclick="quickSearch(this)">Search once</button>
+                    </div>
+                    <div class="buttons hidden" id="editSearchButtons">
+                        <button type="button" onclick="saveSearchEdits(this, false)">Save changes</button>
+                        <button type="button" class="secondary" onclick="saveSearchEdits(this, true)">Save &amp; run</button>
+                        <button type="button" class="secondary" onclick="cancelSearchEdit()">Cancel</button>
+                    </div>
+                </form>
+                <h3 class="saved-heading">Saved searches</h3>
+                <ul id="savedSearches" class="saved-list"></ul>
+                </div>
+            </section>
+
             <section class="panel collapsible" id="profilePanel">
                 <div class="panel-head">
                     <h2 class="collapse-toggle" onclick="togglePanel('profilePanel')" title="Show or hide">
-                        <span class="chev">▾</span> Resume &amp; interests</h2>
+                        <span class="chev">▾</span> Resume &amp; Interests</h2>
                 </div>
                 <div class="panel-body">
                     <p class="hint">Used by <b>Rank Jobs</b> (above the job list) to rank every job except Applied, Rejected and
@@ -224,7 +229,7 @@
             <section class="panel collapsible" id="skillsPanel">
                 <div class="panel-head">
                     <h2 class="collapse-toggle" onclick="togglePanel('skillsPanel')" title="Show or hide">
-                        <span class="chev">▾</span> Skills &amp; certifications</h2>
+                        <span class="chev">▾</span> Skills &amp; Certifications</h2>
                 </div>
                 <div class="panel-body">
                     <p class="hint">What listings ask for, across all saved jobs (Not a fit included). Click one to see those jobs.</p>
