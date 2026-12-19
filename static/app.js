@@ -1254,9 +1254,9 @@ async function loadJobs() {
     if (state.openJobId && jobs.some(j => j.id === state.openJobId)) openJob(state.openJobId, false);
 }
 
-// A closed job (KAN-65), laid out as in Jen's mockup: company, title, reference number (KAN-70), location, pay and
-// status on the left; Interest
-// and the rank numbers in the middle; the tags, the listing's benefits and the dates for its status on the right.
+// A closed job (KAN-65), laid out as in Jen's mockup: company, title, reference number (KAN-70), location, pay, then
+// the status with its dates beside it (KAN-73) on the left; Interest and the rank numbers in the middle; the tags and
+// the listing's benefits on the right.
 // Nothing on it is a link or a button: clicking anywhere opens the job, and dragging it onto one of the status
 // tabs above the list changes its status (asking the same things the Status dropdown asks).
 function renderJobSummary(job) {
@@ -1283,7 +1283,10 @@ function renderJobSummary(job) {
                 ${job.req_number ? `<div class="jc-ref">${esc(job.req_number)}</div>` : ''}
                 ${job.location ? `<div class="jc-location">${esc(job.location)}</div>` : ''}
                 ${salary ? `<div class="salary" title="${esc(job.salary_text || '')}">${esc(salary)}</div>` : ''}
-                <div class="jc-status"><span class="jc-label">Status</span>${esc(STATUS_LABELS[job.status] || job.status)}</div>
+                <dl class="jc-dates jc-status">
+                    <div><dt>Status</dt><dd>${esc(STATUS_LABELS[job.status] || job.status)}</dd></div>
+                    ${dates.map(([label, value]) => `<div><dt>${esc(label)}</dt><dd>${value}</dd></div>`).join('')}
+                </dl>
             </div>
             <div class="jc-middle">${interest}${ranks}</div>
             <div class="jc-side">
@@ -1291,8 +1294,6 @@ function renderJobSummary(job) {
                     <div class="oj-tags">${listingTagsHtml(job, true)}</div>
                     ${listingBenefitsHtml(job, true)}
                 </div>
-                ${dates.length ? `<dl class="jc-dates">${dates.map(([label, value]) =>
-                    `<div><dt>${esc(label)}</dt><dd>${value}</dd></div>`).join('')}</dl>` : ''}
             </div>
         </div>
         <div class="job-detail hidden" id="detail-${job.id}" onclick="closeOnBackground(event, ${job.id})"></div>

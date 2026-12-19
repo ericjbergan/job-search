@@ -577,10 +577,10 @@ button.not-fit-option.on .tick { background: #1f3a5f; border-color: #1f3a5f; col
 .job.open { background: #BBDFC2; border-right: 4px solid var(--status-color, #ccc); }
 /* KAN-69: the open job's background goes by its status */
 .job.open.status-new { background: #D9F2D0; }
-.job.open.status-interested { background: #FFEAA7; }
+.job.open.status-interested { background: #FFF8E1; }
 .job.open.status-applied { background: #E5F4FF; }
 .job.open.status-interviewing { background: #F0E5F7; }
-.job.open.status-offer, .job.open.status-accepted { background: #FFEEBD; }
+.job.open.status-offer, .job.open.status-accepted { background: #ECDFD0; }
 .job.open.status-offer_declined { background: #EAEAEA; }
 .job.open.status-rejected { background: #fff; }
 .job.open.status-not_a_fit { background: #BFBFBF; }
@@ -692,7 +692,7 @@ aside .panel.open-tool { order: 1; }
 .insight-group tr.degree-required td.insight-text { font-weight: 700; }
 
 /* A closed job (KAN-65), as in the mockup: details left, Interest and rank numbers in the middle,
-   tags / benefits / the status's dates on the right */
+   tags / benefits on the right; the status's dates sit beside the status (KAN-73) */
 .job[draggable="true"] .job-summary { cursor: pointer; }
 .job-summary .jc-main { flex: 1 1 0; min-width: 0; font-size: 13px; color: #333; line-height: 1.5; }
 .jc-company { font-weight: 700; font-size: 13px; text-transform: uppercase; letter-spacing: 0.03em; color: #1f2d3d; }

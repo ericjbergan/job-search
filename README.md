@@ -34,7 +34,7 @@ A small Flask app for running job searches on demand and tracking the results in
     Details** (once Offer Extended has one: Offer Status and Offer Notes). Each box's Edit turns into Save Details
     and Cancel.
   - An open job has its status colour on both sides and a background by status (KAN-69): New light green, Interested
-    light orange, Applied light blue, Interviewing light purple, Offer and Accepted light brown (with brown borders),
+    light yellow (#FFF8E1), Applied light blue, Interviewing light purple, Offer and Accepted light brown (#ECDFD0, with brown borders),
     Offer Declined light gray, Rejected white, Not a fit medium gray (with black borders). Every status has the same
     layout, open or closed. The boxes and toggles in it stay light gray (white while being edited). Clicking the
     background, the company name or the job title closes the job. Changing a job's status closes every open job
@@ -42,9 +42,9 @@ A small Flask app for running job searches on demand and tracking the results in
     The gray line of extra facts (pay as posted, found via, also on other sites, first and last seen) is no longer
     shown; those are still saved.
 - **A closed job** (KAN-65), as in the mockup: the company, job title, reference number (KAN-70), location, pay
-  and status on the left;
-  Interest (when set, not on New jobs) and the rank numbers in the middle; on the right the same tags as an open job,
-  the benefits the listing mentions, and under them the dates for its status:
+  and status on the left, with the dates for its status in a row beside the status (KAN-73);
+  Interest (when set, not on New jobs) and the rank numbers in the middle; on the right the same tags as an open job
+  and the benefits the listing mentions. The dates by status:
   - New, Interested, Not a fit: Date Posted and Closing Date ("not specified" when blank)
   - Applied: Resume Submitted, plus Cover Letter Submitted when a cover letter was sent
   - Rejected: Response to Resume
