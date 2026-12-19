@@ -425,14 +425,26 @@ button.add-btn.small-add { font-size: 12px; padding: 4px 12px; margin-left: 6px;
 .rank-modal-job { color: #666; font-size: 13px; margin: 2px 0 10px; }
 .rank-modal-box h4 { margin: 12px 0 4px; font-size: 13px; color: #1f3a5f; }
 /* Qualification / Interest Insights (KAN-57) */
-.insights { list-style: none; padding: 0; margin: 6px 0; }
-.insights li { display: grid; grid-template-columns: 245px 1fr; gap: 8px; align-items: start; padding: 4px 0; border-bottom: 1px solid #eee; font-size: 13px; }
-.insight-tag { display: inline-block; padding: 1px 8px; border-radius: 9px; font-size: 12px; font-weight: 600; justify-self: start; }
-.insight-counts { margin: 4px 0 2px; }
-.insight-tag.match-full, .insight-tag.level-likes { background: #e6f4ea; color: #1e6b34; }
-.insight-tag.match-partial, .insight-tag.level-ok { background: #fff4e0; color: #8a4b00; }
-.insight-tag.match-none, .insight-tag.level-minimal { background: #fdecea; color: #a12a1f; }
-.insight-tag.level-none { background: #eee; color: #555; }
+/* Insights windows (KAN-57/61): a Mix of work box, then a table of points colored by level. */
+.rank-modal-box.insights-modal { max-width: 860px; }
+.insight-box { border: 1px solid #e3e6ea; border-radius: 6px; background: #fafbfc; padding: 10px 12px; margin: 10px 0; }
+.insight-box h4 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.03em; }
+.insight-box h4.mix-title { text-transform: none; letter-spacing: 0; font-size: 14px; color: #1f3864; }
+.insight-box p { margin: 0 0 8px; font-size: 13px; }
+.insight-table { width: 100%; border-collapse: separate; border-spacing: 0 3px; font-size: 13px; }
+.insight-table th { text-align: left; font-weight: normal; color: #777; font-size: 12px; padding: 2px 8px; }
+.insight-table td { padding: 7px 8px; vertical-align: top; }
+.insight-table th:last-child, .insight-table td.insight-status { width: 34%; }
+.insight-table td.insight-status { font-weight: 600; }
+.insight-table tr.level-likes td, .insight-table tr.match-full td { background: #dcefe2; }
+.insight-table tr.level-likes .insight-status, .insight-table tr.match-full .insight-status { color: #1e6b34; }
+.insight-table tr.level-ok td, .insight-table tr.match-partial td { background: #fff3e0; }
+.insight-table tr.level-ok .insight-status, .insight-table tr.match-partial .insight-status { color: #8a4b00; }
+.insight-table tr.level-minimal td, .insight-table tr.match-none td { background: #fbe4e4; }
+.insight-table tr.level-minimal .insight-status, .insight-table tr.match-none .insight-status { color: #a12a1f; }
+.insight-table tr.level-none td { background: #e4e6ea; }
+.insight-table tr.level-none .insight-status { color: #333; }
+.insight-box .error-text { color: #a00000; margin-top: 6px; }
 .mix-row { display: grid; grid-template-columns: 150px 1fr 40px; gap: 8px; align-items: center; font-size: 13px; margin: 3px 0; }
 .mix-bar { height: 8px; background: #edf0f4; border-radius: 4px; overflow: hidden; }
 .mix-bar span { display: block; height: 100%; }

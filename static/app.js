@@ -1765,46 +1765,70 @@ async function scoreJobs(button) {
 const INSIGHTS_TITLES = { qualify: 'Qualification Insights', interest: 'Interest Insights' };
 const QUAL_MATCH_LABELS = { full: 'Full match', partial: 'Partial Match', none: 'No match' };
 const POINT_LEVEL_LABELS = { likes: 'Work you like', ok: 'Fine in small doses (not the main job)',
-                             minimal: 'Keep to a minimum', none: 'No Interest Level found' };
+                             minimal: 'Keep to a minimum', none: 'No Interest Level Found' };
+// Rows listed least-wanted first, as in her mockup (KAN-61).
+const INSIGHT_ORDER = { level: ['none', 'minimal', 'ok', 'likes'], match: ['none', 'partial', 'full'] };
 
-function insightsRows(items, key, labels) {
-    return `<ul class="insights">${items.map(item => `<li>
-        <span class="insight-tag ${esc(key)}-${esc(item[key])}">${esc(labels[item[key]] || item[key])}</span>
-        <span class="insight-text">${esc(item.text)}</span></li>`).join('')}</ul>`;
+// One table: each point and its level, the row colored by level (KAN-61).
+function insightsTable(heading, column, items, key, labels) {
+    const order = INSIGHT_ORDER[key];
+    const rank = item => { const i = order.indexOf(item[key]); return i < 0 ? order.length : i; };
+    const rows = items.map((item, i) => [item, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]);
+    return `<div class="insight-box"><h4>${heading}</h4><table class="insight-table">
+        <thead><tr><th>${column}</th><th>Status</th></tr></thead>
+        <tbody>${rows.map(([item]) => `<tr class="${esc(key)}-${esc(item[key])}"><td>${esc(item.text)}</td>
+            <td class="insight-status">${esc(labels[item[key]] || item[key])}</td></tr>`).join('')}</tbody></table></div>`;
 }
 
-function insightsCounts(items, key, labels) {
-    return Object.keys(labels).map(k => [k, items.filter(i => i[key] === k).length]).filter(([, n]) => n)
-        .map(([k, n]) => `<span class="insight-tag ${esc(key)}-${k}">${n} ${esc(labels[k])}</span>`).join(' ');
+// A job read before the Insights came in has no list yet: offer to read it now (only on her click).
+function insightsReadNow(jobId, kind, what) {
+    return `<div class="insight-box"><p>This job was ranked before ${what} were saved for each job.</p>
+        <button type="button" onclick="readInsightsNow(this, ${jobId}, '${kind}')">Read this listing now</button>
+        <p class="hint">Uses one AI read. Rank Jobs also reads every job like this.</p></div>`;
+}
+
+async function readInsightsNow(button, jobId, kind) {
+    button.disabled = true;
+    button.textContent = 'Reading the listing…';
+    try {
+        await api(`/api/jobs/${jobId}/match/read`, { method: 'POST' });
+        await showRankSummary(null, jobId, kind);
+        loadRankStatus();
+    } catch (e) {
+        button.disabled = false;
+        button.textContent = 'Read this listing now';
+        button.insertAdjacentHTML('afterend', `<p class="error-text">${esc(e.message)}</p>`);
+    }
 }
 
 async function showRankSummary(event, jobId, kind) {
-    event.stopPropagation();
+    if (event) event.stopPropagation();
     const m = await api(`/api/jobs/${jobId}/match`);
     if (!m) return;
     const job = (state.listedJobs || []).find(j => j.id === jobId) || {};
     const part = m.parts[kind];
     let body = `<p class="rank-line"><b>${part.rank ? `Rank ${part.rank} of ${part.of}` : 'Not ranked yet'}</b>`
         + (part.score !== null ? ` · score ${Math.round(part.score)}/100` : '') + (part.source === 'yours' ? ' (your score)' : '') + '</p>';
-    const again = '<p class="hint">Click <b>Rank Jobs</b> to read this listing again and see every point here.</p>';
     if (kind === 'qualify') {
         const quals = m.qualifications || [];
+        if (m.needs_ai && m.interest_points === null) body += insightsReadNow(jobId, kind, 'all the qualifications');
         body += quals.length
-            ? `<h4>Qualifications in the listing</h4><div class="insight-counts">${insightsCounts(quals, 'match', QUAL_MATCH_LABELS)}</div>`
-              + insightsRows(quals, 'match', QUAL_MATCH_LABELS)
+            ? insightsTable('Qualifications', 'Qualification', quals, 'match', QUAL_MATCH_LABELS)
             : '<p class="hint">No qualifications read for this job yet.</p>';
-        if (m.needs_ai) body += again;
     } else {
         const points = m.interest_points;
-        body += points && points.length
-            ? `<h4>Job summary points</h4><div class="insight-counts">${insightsCounts(points, 'level', POINT_LEVEL_LABELS)}</div>`
-              + insightsRows(points, 'level', POINT_LEVEL_LABELS)
-            : points ? '<p class="hint">The listing has no job summary points to sort.</p>' : again;
         if (m.work_mix) {
-            const labels = { likes: 'Work you like', ok: 'Fine in small doses', minimal: 'Keep to a minimum', other: 'Not on your lists' };
-            body += '<h4>Mix of work</h4>' + Object.entries(labels).filter(([k]) => m.work_mix[k])
-                .map(([k, l]) => `<div class="mix-row"><span>${l}</span><span class="mix-bar"><span class="mix-${k}" style="width:${m.work_mix[k]}%"></span></span><span>${m.work_mix[k]}%</span></div>`).join('');
+            const labels = { likes: 'Work you like', ok: 'Fine in small doses', minimal: 'Keep to a minimum',
+                             other: 'No Interest Level Found' };
+            body += '<div class="insight-box"><h4 class="mix-title">Mix of work</h4>' + Object.entries(labels)
+                .map(([k, l]) => { const pct = Math.round(m.work_mix[k] || 0);
+                    return `<div class="mix-row"><span>${l}</span><span class="mix-bar"><span class="mix-${k}" style="width:${pct}%"></span></span><span>${pct}%</span></div>`; })
+                .join('') + '</div>';
         }
+        body += points === null || points === undefined
+            ? insightsReadNow(jobId, kind, 'the job summary points')
+            : points.length ? insightsTable('Responsibilities', 'Summary point', points, 'level', POINT_LEVEL_LABELS)
+                            : '<p class="hint">The listing has no job summary points to sort.</p>';
     }
     const title = INSIGHTS_TITLES[kind];
     let modal = document.getElementById('rankModal');
@@ -1815,7 +1839,7 @@ async function showRankSummary(event, jobId, kind) {
         modal.onclick = e => { if (e.target === modal) closeRankSummary(); };
         document.body.appendChild(modal);
     }
-    modal.innerHTML = `<div class="rank-modal-box" role="dialog" aria-label="${title}">
+    modal.innerHTML = `<div class="rank-modal-box insights-modal" role="dialog" aria-label="${title}">
         <div class="rank-modal-head"><h3>${title}</h3><button class="small secondary" onclick="closeRankSummary()">Close</button></div>
         <div class="rank-modal-job">${esc(job.title || '')}${job.company ? ' · ' + esc(job.company) : ''}</div>${body}</div>`;
     modal.classList.remove('hidden');

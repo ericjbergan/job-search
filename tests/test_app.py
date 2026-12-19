@@ -1848,6 +1848,37 @@ class RankingTests(FreshDbTest):
         self.client.post("/api/profile", json={"resume": "Business analyst, 9 years, SQL, Jira"})
         self.assertEqual(self.client.get("/api/ranking").get_json()["needs_ai"], 3)
 
+    def test_read_one_job_from_the_insights_window(self):
+        """KAN-61: a job read before the Insights came in can be read on its own from the window
+        (only on her click), and then lists every job summary point with its level."""
+        from jobsearch import ranking
+        ids = self.add_jobs()
+        self.client.post("/api/profile", json={"resume": "Business analyst, 8 years, SQL", "likes": "Requirements"})
+        db.save_match_ai(ids["BA remote"], "old-hash", 80, 60, {"matched": ["SQL"], "work_mix": {"likes": 60, "other": 40}})
+        self.assertIsNone(self.client.get(f"/api/jobs/{ids['BA remote']}/match").get_json()["interest_points"])
+        reply = {"skills": {"score": 70, "qualifications": [{"text": "SQL", "match": "full"}]},
+                 "interests": {"likes": 50, "ok": 0, "minimal": 25, "other": 25, "points": [
+                     {"text": "Gather requirements", "level": "likes"}, {"text": "Run sprint ceremonies", "level": "minimal"},
+                     {"text": "Cold-call customers", "level": "none"}]}}
+        with mock.patch.dict(os.environ, {"OPENAI_API_KEY": "test", "AI_MATCHING": "openai"}), \
+                mock.patch.object(ranking.ai, "json_answer", return_value=json.dumps(reply)) as fake:
+            r = self.client.post(f"/api/jobs/{ids['BA remote']}/match/read")
+            self.assertEqual(r.status_code, 200, r.get_json())
+            self.assertEqual(fake.call_count, 1)                               # just this job
+            m = r.get_json()
+            self.assertFalse(m["needs_ai"])
+            self.assertEqual([(p["text"], p["level"]) for p in m["interest_points"]], [
+                ("Gather requirements", "likes"), ("Run sprint ceremonies", "minimal"), ("Cold-call customers", "none")])
+            self.assertEqual(self.client.get("/api/ranking").get_json()["needs_ai"], 2)   # the other two still wait
+            # Jobs that aren't ranked, and missing jobs, are refused without an AI call.
+            self.assertEqual(self.client.post(f"/api/jobs/{ids['BA rejected']}/match/read").status_code, 400)
+            self.assertEqual(self.client.post("/api/jobs/99999/match/read").status_code, 404)
+            self.assertEqual(fake.call_count, 1)
+        with mock.patch.dict(os.environ, {"OPENAI_API_KEY": "", "ANTHROPIC_API_KEY": "", "AI_MATCHING": "openai"}):
+            r = self.client.post(f"/api/jobs/{ids['BA hybrid']}/match/read")
+            self.assertEqual(r.status_code, 400)
+            self.assertIn(".env", r.get_json()["error"])
+
     def test_overall_ties_broken_by_exact_score_then_interest_salary_qualify(self):
         """KAN-46: the shown score is rounded, but Overall ranks by the exact one, then her tie-breakers."""
         from jobsearch import ranking

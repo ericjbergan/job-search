@@ -292,8 +292,7 @@ def score_pending(limit=6, workers=3):
 
     def one(job):
         try:
-            skills, interests, details = read_match(profile, job["description"])
-            db.save_match_ai(job["id"], _ai_hash(profile, job["description"]), skills, interests, details)
+            _read_and_save(profile, job)
             return True
         except Exception as e:  # tried again next time
             errors.append(f"{job.get('title')}: {e}")
@@ -302,6 +301,29 @@ def score_pending(limit=6, workers=3):
     with ThreadPoolExecutor(max_workers=workers) as pool:
         done = sum(pool.map(one, batch))
     return {"read": done, "remaining": len(todo) - done, "errors": errors[:3]}
+
+
+def _read_and_save(profile, job):
+    skills, interests, details = read_match(profile, job["description"])
+    db.save_match_ai(job["id"], _ai_hash(profile, job["description"]), skills, interests, details)
+
+
+def score_job(job_id):
+    """Have the AI read one job now (KAN-61: the Insights window's "Read this listing now" for a job
+    not read since the Insights came in). Only when she clicks, like Rank Jobs."""
+    if not ai.has_key("matching"):
+        raise ai.AIError(f"Ranking needs {ai.key_name('matching')} in .env")
+    job = db.get_job(job_id)
+    if not job:
+        raise LookupError("Job not found")
+    if job["status"] in SKIP_STATUSES:
+        raise ai.AIError("Applied, Rejected and Not a fit jobs aren't ranked")
+    if len((job.get("description") or "").strip()) < db.MIN_DESCRIPTION:
+        raise ai.AIError("This job has no description to read: paste it in with Edit, or use Reload from listing")
+    profile = db.get_profile()
+    if not profile["resume"]:
+        raise ai.AIError("Add the resume first (Resume & interests, in the sidebar)")
+    _read_and_save(profile, job)
 
 
 def rankable_jobs():

@@ -467,10 +467,26 @@ def api_job_match(job_id):
             db.set_match_overrides(job_id, {names[k]: v for k, v in data.items() if k in names})
         except ValueError as e:
             return _error(str(e))
+    return _match_response(job_id)
+
+
+def _match_response(job_id):
     r = ranking.rank()
     job = r["jobs"].get(job_id)
     order = [name for name, _, _ in ranking.CRITERIA]
     return jsonify({**job, "count": r["count"], "weights_order": order} if job else None)
+
+
+@app.route("/api/jobs/<int:job_id>/match/read", methods=["POST"])
+def api_job_match_read(job_id):
+    """Have the AI read this one job now, then return its breakdown (the Insights window's button)."""
+    try:
+        ranking.score_job(job_id)
+    except LookupError as e:
+        return _error(str(e), 404)
+    except ai.AIError as e:
+        return _error(str(e))
+    return _match_response(job_id)
 
 
 @app.route("/api/jobs/<int:job_id>/reload", methods=["POST"])
