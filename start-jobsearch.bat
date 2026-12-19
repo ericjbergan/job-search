@@ -9,6 +9,13 @@ if %errorlevel%==0 (
     exit /b
 )
 
+rem Run the server in a minimized window. The shortcut asks for that too, but Windows Terminal (the
+rem default on Windows 11) ignores it, so this window starts a minimized copy of itself and closes.
+if not "%~1"=="min" (
+    start "Job Search Server" /min cmd /c ""%~f0" min"
+    exit /b
+)
+
 rem Use the Python launcher if present, otherwise whatever python is on PATH
 set PY=python
 where py >nul 2>nul && set PY=py -3
