@@ -14,7 +14,9 @@ REPO_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_DB_PATH = os.path.join(REPO_DIR, "jobs.db")
 SEED_PATH = os.path.join(REPO_DIR, "seed", "seed.json")
 
-STATUSES = ["new", "interested", "applied", "interviewing", "offer", "rejected", "not_a_fit"]
+# Accepted and Offer Declined come from an offer's Offer Status (KAN-60).
+STATUSES = ["new", "interested", "applied", "interviewing", "offer", "accepted", "offer_declined", "rejected",
+            "not_a_fit"]
 
 # Company priority, numbered as in the original Columbus spreadsheet (lower = more interesting).
 PRIORITIES = {1: "High", 2: "Medium", 4: "TBD – Med-Hi", 5: "TBD – Med", 6: "TBD – Low", 7: "Low"}
@@ -117,6 +119,17 @@ CREATE TABLE IF NOT EXISTS jobs (
     not_fit_notes   TEXT,
     application_notes TEXT,
     interview_notes TEXT,
+    interview1_at   TEXT,
+    interview1_notes TEXT,
+    interview2_at   TEXT,
+    interview2_notes TEXT,
+    interview3_at   TEXT,
+    interview3_notes TEXT,
+    interview4_at   TEXT,
+    interview4_notes TEXT,
+    offer_extended  TEXT,
+    offer_status    TEXT,
+    offer_notes     TEXT,
     previous_link   TEXT,
     link_changed_at TEXT,
     description_mismatch INTEGER NOT NULL DEFAULT 0,
@@ -191,10 +204,14 @@ APPLICATION_FIELDS = {
     "resume_link": ("link", 500),
     "callback_chances": ("text", 500),
     "response_date": ("date", None),
-    "interviewed": ("bool", None),
     "listing_copy_location": ("text", 200),
     "application_notes": ("text", None),
-    "interview_notes": ("text", None),
+    # Interviews 1-4, each with its notes (KAN-59), replacing the old Interview checkbox and one notes box.
+    **{f"interview{n}_{part}": (kind, None) for n in range(1, 5) for part, kind in (("at", "date"), ("notes", "text"))},
+    # The offer (KAN-60). Offer Status is "accepted" or "declined" (checked in update_job).
+    "offer_extended": ("date", None),
+    "offer_status": ("text", None),
+    "offer_notes": ("text", None),
     "found_where": ("text", 50),   # editable from the job's Edit (KAN-53); first set when added by hand
 }
 # Listing details she can correct. Once edited, a re-check or search won't overwrite them:
@@ -230,6 +247,10 @@ NOT_FIT_REASONS = {
 }
 # How much she wants a job she's marked Interested or Applied.
 INTEREST_LEVELS = ("high", "medium", "low")
+# An offer's Offer Status -> the status the job moves to (KAN-60).
+OFFER_STATUSES = {"accepted": "accepted", "declined": "offer_declined"}
+# Moving a job to one of these fills in Response to Resume when it's empty (KAN-59).
+RESPONSE_STATUSES = ("interviewing", "offer", "rejected")
 
 
 def db_path():
@@ -290,13 +311,19 @@ def _migrate(conn):
                  ("edited_fields", "TEXT"), ("skills_read_hash", "TEXT"), ("not_fit_reason", "TEXT"),
                  ("previous_link", "TEXT"), ("link_changed_at", "TEXT"),
                  ("description_mismatch", "INTEGER NOT NULL DEFAULT 0"), ("not_fit_notes", "TEXT"),
-                 ("application_notes", "TEXT"), ("interview_notes", "TEXT")),
+                 ("application_notes", "TEXT"), ("interview_notes", "TEXT"),
+                 *((f"interview{n}_{part}", "TEXT") for n in range(1, 5) for part in ("at", "notes")),
+                 ("offer_extended", "TEXT"), ("offer_status", "TEXT"), ("offer_notes", "TEXT")),
     }
     for table, columns in added.items():
         cols = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
         for name, decl in columns:
             if name not in cols:
                 conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")
+    # The old single Interview Notes box becomes Interview 1 Notes (KAN-59); the old Interview checkbox
+    # is no longer shown (its column stays, unused, as the spreadsheet import still reads it).
+    conn.execute("UPDATE jobs SET interview1_notes = interview_notes, interview_notes = NULL "
+                 "WHERE interview_notes IS NOT NULL AND trim(interview_notes) != '' AND interview1_notes IS NULL")
     # Some listings sent the word "null" as their closing date.
     conn.execute("UPDATE jobs SET closes_at = NULL WHERE lower(trim(closes_at)) IN ('', 'null', 'none')")
 
@@ -1289,6 +1316,10 @@ def update_job(job_id, fields):
         updates["description_mismatch"] = 0
     if "status" in updates and updates["status"] not in STATUSES:
         raise ValueError(f"Unknown status: {updates['status']}")
+    if "offer_status" in updates:
+        updates["offer_status"] = (updates["offer_status"] or "").lower() or None
+        if updates["offer_status"] not in (None, *OFFER_STATUSES):
+            raise ValueError(f"Unknown offer status: {updates['offer_status']}")
     if "interest_level" in updates:
         updates["interest_level"] = (updates["interest_level"] or "").lower() or None
         if updates["interest_level"] not in (None, *INTEREST_LEVELS):
@@ -1300,6 +1331,7 @@ def update_job(job_id, fields):
         return
     with connect() as conn:
         _check_not_fit_reason(conn, job_id, updates)
+        _fill_status_dates(conn, job_id, updates)
         # Remember when it was marked applied; un-marking (back to new/interested) clears it.
         if updates.get("status") == "applied":
             current = conn.execute("SELECT applied_at, resume_submitted FROM jobs WHERE id = ?", (job_id,)).fetchone()
@@ -1318,6 +1350,33 @@ def update_job(job_id, fields):
             f"UPDATE jobs SET {', '.join(f'{k} = ?' for k in updates)} WHERE id = ?",
             list(updates.values()) + [job_id],
         )
+
+
+def _fill_status_dates(conn, job_id, updates):
+    """Dates and statuses that follow a status change (KAN-59, KAN-60):
+    - Interviewing, Offer or Rejected fills in Response to Resume, and Offer fills in Offer Extended, when empty
+      (the page asks her before sending a new date over one already there).
+    - Setting Offer Status moves an Offer job to Accepted or Offer Declined; clearing it moves it back to Offer.
+      Picking Accepted or Offer Declined as the status sets Offer Status to match."""
+    row = conn.execute("SELECT status, response_date, offer_extended, offer_status FROM jobs WHERE id = ?",
+                       (job_id,)).fetchone()
+    if not row:
+        return
+    status = updates.get("status")
+    if "offer_status" in updates and "status" not in updates and row["status"] in ("offer", *OFFER_STATUSES.values()):
+        status = OFFER_STATUSES.get(updates["offer_status"], "offer")
+        if status != row["status"]:
+            updates["status"] = status
+    if not status or status == row["status"]:
+        return
+    today = datetime.now().strftime("%Y-%m-%d")
+    if status in RESPONSE_STATUSES and not row["response_date"] and "response_date" not in updates:
+        updates["response_date"] = today
+    if status == "offer" and not row["offer_extended"] and "offer_extended" not in updates:
+        updates["offer_extended"] = today
+    for offer_status, job_status in OFFER_STATUSES.items():
+        if status == job_status and "offer_status" not in updates:
+            updates["offer_status"] = offer_status
 
 
 def not_fit_reasons_value(value):

@@ -34,7 +34,7 @@ SCALES = {"qualify": (0, 100), "interest": (0, 100), "salary": (1, 5), "retireme
           "pto": (1, 4), "commute": (0, 4), "bonus": (1, 4)}
 NO_INFO = {"retirement_score": 2, "pto_score": 2, "bonus_score": 2}  # the spreadsheet's "no info" values
 NEAR_MILES = 25          # about a 30-minute drive
-SKIP_STATUSES = ("applied", "rejected", "not_a_fit")
+SKIP_STATUSES = ("applied", "rejected", "not_a_fit", "accepted", "offer_declined")
 MAX_TEXT = 15000
 # Bumped when the AI is asked for something new, so Rank Jobs reads every ranked listing again once.
 # 3: every qualification and every job summary point, for the Insights windows (KAN-57).

@@ -655,7 +655,8 @@ def api_import_save():
 
 
 STATUS_NAMES = {"new": "New", "interested": "Interested", "applied": "Applied", "interviewing": "Interviewing",
-                "offer": "Offer", "rejected": "Rejected", "not_a_fit": "Not a fit"}
+                "offer": "Offer", "accepted": "Accepted", "offer_declined": "Offer Declined",
+                "rejected": "Rejected", "not_a_fit": "Not a fit"}
 
 
 @app.route("/api/jobs/<int:job_id>/save_company", methods=["POST"])

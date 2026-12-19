@@ -19,6 +19,8 @@ const STATUS_LABELS = {
     applied: 'Applied',
     interviewing: 'Interviewing',
     offer: 'Offer',
+    accepted: 'Accepted',
+    offer_declined: 'Offer Declined',
     rejected: 'Rejected',
     not_a_fit: 'Not a fit',
 };
@@ -191,6 +193,12 @@ async function toggleFlag(event, jobId, status, current) {
     await setStatus(jobId, current === status ? 'new' : status, current);
 }
 
+// Today as "2026-12-19" (her calendar day, not UTC).
+function todayIso() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 // The status menu in a job's details; when the change is cancelled the menu goes back.
 async function changeStatus(jobId, select, current) {
     if (!await setStatus(jobId, select.value, current)) select.value = current;
@@ -198,26 +206,134 @@ async function changeStatus(jobId, select, current) {
 
 // Every status change goes through here. Not a fit asks why (KAN-40/45). Leaving the statuses that show
 // Job Application Details for New or Interested asks whether to keep them (KAN-48), and marking a job
-// Applied then asks for them. Resolves to false when she cancels.
+// Applied then asks for them. Interviewing, Offer and Rejected fill in Response to Resume (KAN-59), Offer
+// fills in Offer Extended (KAN-60): the server does that when they're empty; here she's asked before a date
+// already there is replaced. Interviewing then asks for the Interview 1 date, Offer for the offer's details.
+// Resolves to false when she cancels.
 async function setStatus(jobId, status, current) {
     if (status === current) return true;
     if (status === 'not_a_fit') return markNotFit(jobId);
     const body = { status };
+    const job = await api(`/api/jobs/${jobId}`);
     if (['new', 'interested'].includes(status) && !['new', 'interested'].includes(current)) {
-        const job = await api(`/api/jobs/${jobId}`);
         if (hasApplicationDetails(job)) {
             const keep = await askKeepApplicationDetails(job, status);
             if (keep === null) return false;
             if (!keep) APPLICATION_FIELDS.forEach(f => { body[f] = null; });
         }
     }
+    // Offer fills Response to Resume only when empty (her answer to KAN-59 #4), without asking.
+    if (['interviewing', 'rejected'].includes(status) && job.response_date
+            && await askReplaceDate('Response to Resume', job.response_date)) {
+        body.response_date = todayIso();
+    }
+    if (status === 'offer' && job.offer_extended && await askReplaceDate('Offer Extended', job.offer_extended)) {
+        body.offer_extended = todayIso();
+    }
     if (!await updateJob(jobId, body)) return false;
     if (status === 'applied') {
-        const job = await api(`/api/jobs/${jobId}`);
-        const values = await askApplicationDetails(job);
+        const values = await askApplicationDetails(await api(`/api/jobs/${jobId}`));
         if (values) await saveApplicationValues(jobId, values, 'Application details saved.');
+    } else if (status === 'interviewing') {
+        const day = await askInterviewDate(await api(`/api/jobs/${jobId}`));
+        if (day) await saveApplicationValues(jobId, { interview1_at: day }, 'Interview 1 date saved.');
+    } else if (status === 'offer') {
+        const values = await askOfferDetails(await api(`/api/jobs/${jobId}`));
+        if (values) await saveApplicationValues(jobId, values, 'Offer details saved.');
     }
     return true;
+}
+
+// "Response to Resume has a date of Dec 2, 2026. Do you want to replace this date with a new date?"
+// Yes (resolves true) puts today's date in its place; No keeps it (KAN-59, KAN-60).
+function askReplaceDate(label, iso) {
+    const modal = modalBox('replaceDateModal');
+    return new Promise(resolve => {
+        const onKey = e => { if (e.key === 'Escape') done(false); };
+        const done = value => { modal.classList.add('hidden'); document.removeEventListener('keydown', onKey); resolve(value); };
+        document.addEventListener('keydown', onKey);
+        modal.onclick = e => { if (e.target === modal) done(false); };
+        modal.innerHTML = `<div class="rank-modal-box link-box" role="dialog" aria-label="Replace the ${esc(label)} date?">
+            <div class="rank-modal-head"><h3>Replace the date?</h3></div>
+            <p>${esc(label)} has a date of ${esc(shortDate(iso))}. Do you want to replace this date with a new date?</p>
+            <div class="hint"><b>Yes</b> puts today's date (${esc(shortDate(todayIso()))}) in its place. <b>No</b> keeps ${esc(shortDate(iso))}.</div>
+            <div class="link-buttons">
+                <button type="button" class="small replace-yes">Yes</button>
+                <button type="button" class="small secondary replace-no">No</button>
+            </div>
+        </div>`;
+        modal.querySelector('.replace-yes').onclick = () => done(true);
+        modal.querySelector('.replace-no').onclick = () => done(false);
+        modal.classList.remove('hidden');
+        modal.querySelector('.replace-no').focus();
+    });
+}
+
+// After marking a job Interviewing: the Interview 1 date (KAN-59). Starts empty (or the date already saved);
+// Skip leaves it for later. Resolves to the date, or null.
+function askInterviewDate(job) {
+    const modal = modalBox('interviewModal');
+    return new Promise(resolve => {
+        const onKey = e => { if (e.key === 'Escape') done(null); };
+        const done = value => { modal.classList.add('hidden'); document.removeEventListener('keydown', onKey); resolve(value); };
+        document.addEventListener('keydown', onKey);
+        modal.onclick = e => { if (e.target === modal) done(null); };
+        modal.innerHTML = `<div class="rank-modal-box link-box" role="dialog" aria-label="Interview 1">
+            <div class="rank-modal-head"><h3>Interview 1</h3></div>
+            <div class="rank-modal-job">${esc(job.title || '')}${job.company ? ' · ' + esc(job.company) : ''}</div>
+            <div class="hint">Marked Interviewing. When is the first interview? You can skip this and add it later
+                under Job Application Details.</div>
+            <label>Interview 1 <input type="date" id="interview1Day" value="${esc((job.interview1_at || '').slice(0, 10))}"></label>
+            <div class="link-buttons">
+                <button type="button" class="small interview-save">Save</button>
+                <button type="button" class="small secondary interview-skip">Skip</button>
+            </div>
+        </div>`;
+        const input = modal.querySelector('#interview1Day');
+        modal.querySelector('.interview-save').onclick = () => done(input.value || null);
+        modal.querySelector('.interview-skip').onclick = () => done(null);
+        modal.classList.remove('hidden');
+        input.focus();
+    });
+}
+
+// After marking a job Offer: Offer Status and Offer Notes, both optional (KAN-60). Declined moves the job to
+// Offer Declined and Accepted to Accepted when saved (the server does that). Resolves to the values, or null.
+function askOfferDetails(job) {
+    const modal = modalBox('offerModal');
+    return new Promise(resolve => {
+        const onKey = e => { if (e.key === 'Escape') done(null); };
+        const done = value => { modal.classList.add('hidden'); document.removeEventListener('keydown', onKey); resolve(value); };
+        document.addEventListener('keydown', onKey);
+        modal.onclick = e => { if (e.target === modal) done(null); };
+        modal.innerHTML = `<div class="rank-modal-box applied-box" role="dialog" aria-label="Offer details">
+            <div class="rank-modal-head"><h3>Offer details</h3></div>
+            <div class="rank-modal-job">${esc(job.title || '')}${job.company ? ' · ' + esc(job.company) : ''}</div>
+            <div class="hint">Marked Offer${job.offer_extended ? `; Offer Extended ${esc(shortDate(job.offer_extended))}` : ''}.
+                Both are optional and can be changed later under Job Application Details.</div>
+            <div class="edit-grid">
+                <label>Offer Status ${offerStatusSelect('offerStatusPick', job.offer_status)}</label>
+                <label class="wide">Offer Notes <textarea id="offerNotesPick" rows="3">${esc(job.offer_notes || '')}</textarea></label>
+            </div>
+            <div class="link-buttons">
+                <button type="button" class="small offer-save">Save</button>
+                <button type="button" class="small secondary offer-skip">Skip</button>
+            </div>
+        </div>`;
+        modal.querySelector('.offer-save').onclick = () => done({
+            offer_status: modal.querySelector('#offerStatusPick').value,
+            offer_notes: modal.querySelector('#offerNotesPick').value });
+        modal.querySelector('.offer-skip').onclick = () => done(null);
+        modal.classList.remove('hidden');
+        modal.querySelector('select').focus();
+    });
+}
+
+const OFFER_STATUS_LABELS = { accepted: 'Accepted', declined: 'Declined' };
+
+function offerStatusSelect(id, value) {
+    return `<select id="${id}"><option value=""></option>${Object.entries(OFFER_STATUS_LABELS).map(([k, l]) =>
+        `<option value="${k}" ${k === value ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
 }
 
 // --- why a job is Not a fit (KAN-40, notes KAN-45) ------------------------------------------------
@@ -331,24 +447,41 @@ function modalBox(id) {
 }
 
 // --- Job Application Details (KAN-48) ---------------------------------------------------------------
-// Shown on Applied, Interviewing and Offer jobs, and on Rejected / Not a fit jobs that have any filled in.
-// Marking a job Applied asks for them (all optional; Skip saves nothing more).
+// Shown on Applied, Interviewing, Offer, Accepted and Offer Declined jobs, and on Rejected / Not a fit jobs
+// that have any filled in. Marking a job Applied asks for them (all optional; Skip saves nothing more).
+// Interview 1 (KAN-59) and the offer (KAN-60) are here until the new job layout (KAN-58); Interviews 2-4
+// are saved by the server but get their screens with KAN-58.
 
-const APPLICATION_FIELDS = ['resume_submitted', 'response_date', 'cover_letter', 'interviewed', 'resume_link',
-                            'listing_copy_location', 'callback_chances', 'application_notes', 'interview_notes'];
-const APPLICATION_CHECKS = ['cover_letter', 'interviewed'];
+const INTERVIEW_FIELDS = [1, 2, 3, 4].flatMap(n => [`interview${n}_at`, `interview${n}_notes`]);
+const OFFER_FIELDS = ['offer_extended', 'offer_status', 'offer_notes'];
+const APPLICATION_FIELDS = ['resume_submitted', 'response_date', 'cover_letter', 'resume_link',
+                            'listing_copy_location', 'callback_chances', 'application_notes',
+                            ...INTERVIEW_FIELDS, ...OFFER_FIELDS];
+const APPLICATION_CHECKS = ['cover_letter'];
+const OFFER_JOB_STATUSES = ['offer', 'accepted', 'offer_declined'];
+
+// Interview 1 shows once the job has reached Interviewing (or has one saved); the offer once it's had an offer.
+function showsInterview(job) {
+    return ['interviewing', ...OFFER_JOB_STATUSES].includes(job.status) || !!(job.interview1_at || job.interview1_notes);
+}
+
+function showsOffer(job) {
+    return OFFER_JOB_STATUSES.includes(job.status) || OFFER_FIELDS.some(f => job[f]);
+}
 
 function hasApplicationDetails(job) {
     return APPLICATION_FIELDS.some(f => job[f] !== null && job[f] !== undefined && job[f] !== '');
 }
 
 function showsApplicationDetails(job) {
-    return ['applied', 'interviewing', 'offer'].includes(job.status)
+    return ['applied', 'interviewing', ...OFFER_JOB_STATUSES].includes(job.status)
         || (['rejected', 'not_a_fit'].includes(job.status) && hasApplicationDetails(job));
 }
 
 // The inputs, for the Applied window (prefix "a") and the section's Edit form (prefix "e").
+// The Applied window leaves out Interview 1 and the offer.
 function applicationInputsHtml(job, prefix) {
+    const later = prefix === 'e';
     const id = job.id, v = k => esc(job[k] || ''), day = iso => esc((iso || '').slice(0, 10));
     const f = name => `${prefix}-${name}-${id}`;
     const link = safeUrl(job.resume_link);
@@ -357,7 +490,6 @@ function applicationInputsHtml(job, prefix) {
         <label>Response to Resume <input type="date" id="${f('response_date')}" value="${day(job.response_date)}"></label>
         <div class="checks">
             <label class="check"><input type="checkbox" id="${f('cover_letter')}" ${job.cover_letter ? 'checked' : ''}> Cover letter included</label>
-            <label class="check"><input type="checkbox" id="${f('interviewed')}" ${job.interviewed ? 'checked' : ''}> Interview</label>
         </div>
         <label class="wide">Resume Update page
             <span class="link-row"><input id="${f('resume_link')}" value="${v('resume_link')}" placeholder="https://…">
@@ -365,7 +497,13 @@ function applicationInputsHtml(job, prefix) {
         <label class="wide">Job listing copy location <input id="${f('listing_copy_location')}" maxlength="200" value="${v('listing_copy_location')}"></label>
         <label class="wide">Chances of a call back &amp; why <textarea id="${f('callback_chances')}" maxlength="500" rows="3">${v('callback_chances')}</textarea></label>
         <label class="wide">Application Notes <textarea id="${f('application_notes')}" rows="3">${v('application_notes')}</textarea></label>
-        <label class="wide">Interview Notes <textarea id="${f('interview_notes')}" rows="3">${v('interview_notes')}</textarea></label>
+        ${later && showsInterview(job) ? `
+        <label>Interview 1 <input type="date" id="${f('interview1_at')}" value="${day(job.interview1_at)}"></label>
+        <label class="wide">Interview 1 Notes <textarea id="${f('interview1_notes')}" rows="3">${v('interview1_notes')}</textarea></label>` : ''}
+        ${later && showsOffer(job) ? `
+        <label>Offer Extended <input type="date" id="${f('offer_extended')}" value="${day(job.offer_extended)}"></label>
+        <label>Offer Status ${offerStatusSelect(f('offer_status'), job.offer_status)}</label>
+        <label class="wide">Offer Notes <textarea id="${f('offer_notes')}" rows="3">${v('offer_notes')}</textarea></label>` : ''}
     </div>`;
 }
 
@@ -373,7 +511,7 @@ function readApplicationInputs(jobId, prefix) {
     const values = {};
     APPLICATION_FIELDS.forEach(n => {
         const el = document.getElementById(`${prefix}-${n}-${jobId}`);
-        values[n] = APPLICATION_CHECKS.includes(n) ? el.checked : el.value;
+        if (el) values[n] = APPLICATION_CHECKS.includes(n) ? el.checked : el.value;  // only the boxes shown
     });
     return values;
 }
@@ -381,6 +519,7 @@ function readApplicationInputs(jobId, prefix) {
 async function saveApplicationValues(jobId, values, message) {
     try {
         await api(`/api/jobs/${jobId}`, { method: 'PATCH', body: values });
+        if ('offer_status' in values) await loadMeta();   // Offer Status can move the job (KAN-60): status counts
         await loadJobs();
         if (document.getElementById(`detail-${jobId}`) && state.openJobId === jobId) await openJob(jobId, false);
         showMessage(message);
@@ -457,12 +596,15 @@ function applicationHtml(job) {
         ['Resume Submitted', esc(shortDate(job.resume_submitted) || '')],
         ['Response to Resume', esc(shortDate(job.response_date) || '')],
         ['Cover letter included', yesNo(job.cover_letter)],
-        ['Interview', yesNo(job.interviewed)],
         ['Resume Update page', link ? `<a href="${link}" target="_blank" rel="noopener noreferrer">${esc(job.resume_link)}</a>` : esc(job.resume_link || ''), 'wide'],
         ['Job listing copy location', esc(job.listing_copy_location || ''), 'wide'],
         ['Chances of a call back & why', esc(job.callback_chances || ''), 'wide'],
         ['Application Notes', esc(job.application_notes || ''), 'wide'],
-        ['Interview Notes', esc(job.interview_notes || ''), 'wide'],
+        ['Interview 1', esc(shortDate(job.interview1_at) || '')],
+        ['Interview 1 Notes', esc(job.interview1_notes || ''), 'wide'],
+        ['Offer Extended', esc(shortDate(job.offer_extended) || '')],
+        ['Offer Status', esc(OFFER_STATUS_LABELS[job.offer_status] || '')],
+        ['Offer Notes', esc(job.offer_notes || ''), 'wide'],
     ].filter(([, value]) => value);
     return `
         <div class="job-edit" id="app-${job.id}">
@@ -1211,7 +1353,7 @@ function renderJobSummary(job) {
                 ${job.found_where ? `<span class="badge found" title="Where you found this job">Found: ${esc(job.found_where)}</span> ` : ''}
                 ${job.has_description ? '' : '<span class="badge no-desc" title="No job description saved yet">No description</span> '}
                 ${job.missing_benefits && job.missing_benefits.length ? `<span class="badge no-desc" title="Add them with the company's Benefits button">${job.missing_benefits.length === 4 ? 'No benefits' : 'No ' + esc(job.missing_benefits.join(', '))} rating${job.missing_benefits.length === 1 ? '' : 's'}</span> ` : ''}
-                ${['interviewing', 'offer', 'rejected'].includes(job.status)
+                ${['interviewing', 'offer', 'accepted', 'offer_declined', 'rejected'].includes(job.status)
                     ? `<span class="badge status-badge ${esc(job.status)}">${esc(STATUS_LABELS[job.status] || job.status)}</span>` : ''}
                 ${notFit ? notFitTag(job) : ''}
                 <div class="flag-buttons">
@@ -1583,7 +1725,7 @@ async function refreshAll() {
 // when she clicks the button; everything else (salary, benefits, commute, rank numbers) is worked out
 // from what's saved, so the numbers on the cards are always there.
 
-const UNRANKED = ['applied', 'rejected', 'not_a_fit'];
+const UNRANKED = ['applied', 'rejected', 'not_a_fit', 'accepted', 'offer_declined'];
 
 function isRanked(job) {
     return !UNRANKED.includes(job.status);
@@ -1780,6 +1922,24 @@ function insightsTable(heading, column, items, key, labels) {
             <td class="insight-status">${esc(labels[item[key]] || item[key])}</td></tr>`).join('')}</tbody></table></div>`;
 }
 
+// Interest Insights (KAN-57 returned, her updated mockup): the points grouped by level, least-wanted first.
+// Each group has its name across the top and, on the left, its share of the listing's points.
+const POINT_GROUP_LABELS = { none: 'No Interest Level Found', minimal: 'Keep to a minimum',
+                             ok: 'Fine in small doses', likes: 'Work you like' };
+
+function insightsGroups(heading, points) {
+    const total = points.length;
+    const groups = INSIGHT_ORDER.level.concat(points.map(p => p.level).filter(l => !INSIGHT_ORDER.level.includes(l)))
+        .filter((l, i, all) => all.indexOf(l) === i)
+        .map(level => [level, points.filter(p => p.level === level)]).filter(([, items]) => items.length);
+    return `<div class="insight-box"><h4>${heading}</h4>${groups.map(([level, items]) => `
+        <table class="insight-group level-${esc(level)}">
+            <thead><tr><th colspan="2">${esc(POINT_GROUP_LABELS[level] || level)}</th></tr></thead>
+            <tbody>${items.map((p, i) => `<tr>${i === 0
+                ? `<td class="insight-pct" rowspan="${items.length}">${Math.round(100 * items.length / total)}%</td>` : ''}
+                <td>${esc(p.text)}</td></tr>`).join('')}</tbody></table>`).join('')}</div>`;
+}
+
 // A job read before the Insights came in has no list yet: offer to read it now (only on her click).
 function insightsReadNow(jobId, kind, what) {
     return `<div class="insight-box"><p>This job was ranked before ${what} were saved for each job.</p>
@@ -1817,7 +1977,7 @@ async function showRankSummary(event, jobId, kind) {
             : '<p class="hint">No qualifications read for this job yet.</p>';
     } else {
         const points = m.interest_points;
-        if (m.work_mix) {
+        if (m.work_mix && !(points && points.length)) {  // only until the points are read
             const labels = { likes: 'Work you like', ok: 'Fine in small doses', minimal: 'Keep to a minimum',
                              other: 'No Interest Level Found' };
             body += '<div class="insight-box"><h4 class="mix-title">Mix of work</h4>' + Object.entries(labels)
@@ -1827,7 +1987,7 @@ async function showRankSummary(event, jobId, kind) {
         }
         body += points === null || points === undefined
             ? insightsReadNow(jobId, kind, 'the job summary points')
-            : points.length ? insightsTable('Responsibilities', 'Summary point', points, 'level', POINT_LEVEL_LABELS)
+            : points.length ? insightsGroups('Responsibilities', points)
                             : '<p class="hint">The listing has no job summary points to sort.</p>';
     }
     const title = INSIGHTS_TITLES[kind];

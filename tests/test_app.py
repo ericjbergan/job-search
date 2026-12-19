@@ -1102,10 +1102,10 @@ class EditJobDetailsTests(FreshDbTest):
     def test_her_fields_save_and_validate(self):
         r = self.patch(req_number="SRC-12", resume_submitted="2026-11-20", cover_letter=True,
                        resume_link="careers.acme.example/me", callback_chances="Good fit", response_date="",
-                       interviewed=False, listing_copy_location="OneDrive/Job Hunt/Acme.pdf")
+                       listing_copy_location="OneDrive/Job Hunt/Acme.pdf")
         j = r.get_json()
-        self.assertEqual((j["req_number"], j["resume_submitted"], j["cover_letter"], j["interviewed"], j["response_date"]),
-                         ("SRC-12", "2026-11-20", 1, 0, None))
+        self.assertEqual((j["req_number"], j["resume_submitted"], j["cover_letter"], j["response_date"]),
+                         ("SRC-12", "2026-11-20", 1, None))
         self.assertEqual(j["resume_link"], "https://careers.acme.example/me")
         self.assertEqual(self.patch(resume_submitted="11/20/2026").status_code, 400)
         self.assertEqual(self.patch(callback_chances="x" * 500).status_code, 200)   # KAN-35: twice the old 250
@@ -1292,16 +1292,109 @@ class ApplicationDetailsTests(FreshDbTest):
     def test_new_notes_fields_and_clearing(self):
         self.patch(status="applied")
         long_text = "Talked to the recruiter. " * 200   # no length limit, like Notes
-        j = self.patch(application_notes=long_text, interview_notes="Panel of 3", cover_letter=True).get_json()
-        self.assertEqual((j["application_notes"], j["interview_notes"], j["cover_letter"]), (long_text.strip(), "Panel of 3", 1))
+        j = self.patch(application_notes=long_text, interview1_notes="Panel of 3", cover_letter=True).get_json()
+        self.assertEqual((j["application_notes"], j["interview1_notes"], j["cover_letter"]), (long_text.strip(), "Panel of 3", 1))
         self.assertTrue(j["resume_submitted"])
-        fields = ["resume_submitted", "response_date", "cover_letter", "interviewed", "resume_link",
-                  "listing_copy_location", "callback_chances", "application_notes", "interview_notes"]
+        fields = ["resume_submitted", "response_date", "cover_letter", "resume_link", "listing_copy_location",
+                  "callback_chances", "application_notes", "interview1_at", "interview1_notes", "interview2_at",
+                  "interview2_notes", "interview3_at", "interview3_notes", "interview4_at", "interview4_notes",
+                  "offer_extended", "offer_status", "offer_notes"]
         j = self.patch(status="interested", **{f: None for f in fields}).get_json()
         self.assertEqual([j[f] for f in fields], [None] * len(fields))
         # Keeping them (Yes) is just the status change.
-        self.patch(status="applied", interview_notes="kept")
-        self.assertEqual(self.patch(status="new").get_json()["interview_notes"], "kept")
+        self.patch(status="applied", interview1_notes="kept")
+        self.assertEqual(self.patch(status="new").get_json()["interview1_notes"], "kept")
+
+
+class ResponseAndInterviewTests(FreshDbTest):
+    """KAN-59: Interviewing, Offer and Rejected fill in Response to Resume; Interviews 1-4 with notes."""
+
+    def setUp(self):
+        super().setUp()
+        db.save_results([{"job_id": "a", "job_title": "BA", "employer_name": "Acme"}])
+        self.jid = db.list_jobs()[0]["id"]
+        self.today = db.datetime.now().strftime("%Y-%m-%d")
+
+    def patch(self, **body):
+        return self.client.patch(f"/api/jobs/{self.jid}", json=body)
+
+    def test_response_date_filled_when_empty(self):
+        for status in ("interviewing", "offer", "rejected"):
+            self.patch(status="applied", response_date=None)
+            self.assertIsNone(db.get_job(self.jid)["response_date"])
+            self.assertEqual(self.patch(status=status).get_json()["response_date"], self.today, status)
+        self.patch(status="applied", response_date=None)
+        self.assertIsNone(self.patch(status="interested").get_json()["response_date"])   # only those three
+
+    def test_existing_date_kept_unless_replaced(self):
+        self.patch(status="applied", response_date="2026-12-01")
+        self.assertEqual(self.patch(status="interviewing").get_json()["response_date"], "2026-12-01")   # No
+        j = self.patch(status="rejected", response_date="2026-12-19").get_json()                       # Yes
+        self.assertEqual((j["status"], j["response_date"]), ("rejected", "2026-12-19"))
+
+    def test_interviews_one_to_four(self):
+        self.patch(status="interviewing")
+        body = {f"interview{n}_at": f"2026-12-2{n}" for n in range(1, 5)}
+        body.update({f"interview{n}_notes": f"Round {n}" for n in range(1, 5)})
+        j = self.patch(**body).get_json()
+        self.assertEqual([j[f"interview{n}_at"] for n in range(1, 5)], [f"2026-12-2{n}" for n in range(1, 5)])
+        self.assertEqual(j["interview4_notes"], "Round 4")
+        self.assertEqual(self.patch(interview1_at="next week").status_code, 400)
+
+    def test_old_interview_notes_move_to_interview_1(self):
+        with db.connect() as conn:
+            conn.execute("UPDATE jobs SET interview_notes = 'Panel of 3', interviewed = 1 WHERE id = ?", (self.jid,))
+        db.init_db(seed_path=None)
+        j = db.get_job(self.jid)
+        self.assertEqual((j["interview1_notes"], j["interview_notes"]), ("Panel of 3", None))
+        db.init_db(seed_path=None)   # runs once: nothing to move the second time
+        self.assertEqual(db.get_job(self.jid)["interview1_notes"], "Panel of 3")
+
+
+class OfferTests(FreshDbTest):
+    """KAN-60: Offer Extended, Offer Status (Accepted / Declined) and Offer Notes, and the Accepted and
+    Offer Declined statuses."""
+
+    def setUp(self):
+        super().setUp()
+        db.save_results([{"job_id": "a", "job_title": "BA", "employer_name": "Acme"}])
+        self.jid = db.list_jobs()[0]["id"]
+        self.today = db.datetime.now().strftime("%Y-%m-%d")
+
+    def patch(self, **body):
+        return self.client.patch(f"/api/jobs/{self.jid}", json=body)
+
+    def test_offer_fills_offer_extended(self):
+        j = self.patch(status="offer").get_json()
+        self.assertEqual((j["offer_extended"], j["response_date"]), (self.today, self.today))
+        self.patch(status="interviewing", offer_extended="2026-12-01")
+        self.assertEqual(self.patch(status="offer").get_json()["offer_extended"], "2026-12-01")   # No: kept
+        self.patch(status="interviewing")
+        self.assertEqual(self.patch(status="offer", offer_extended=self.today).get_json()["offer_extended"], self.today)
+
+    def test_offer_status_moves_the_job(self):
+        self.patch(status="offer")
+        j = self.patch(offer_status="Declined", offer_notes="Too far").get_json()
+        self.assertEqual((j["status"], j["offer_status"], j["offer_notes"]), ("offer_declined", "declined", "Too far"))
+        self.assertEqual(self.patch(offer_status="accepted").get_json()["status"], "accepted")   # changed later with Edit
+        self.assertEqual(self.patch(offer_status="").get_json()["status"], "offer")             # cleared: back to Offer
+        self.assertEqual(self.patch(offer_status="maybe").status_code, 400)
+
+    def test_picking_the_status_sets_offer_status(self):
+        self.patch(status="offer")
+        self.assertEqual(self.patch(status="offer_declined").get_json()["offer_status"], "declined")
+        self.assertEqual(self.patch(status="accepted").get_json()["offer_status"], "accepted")
+
+    def test_offer_status_alone_doesnt_move_other_jobs(self):
+        self.patch(status="interviewing")
+        self.assertEqual(self.patch(offer_status="accepted").get_json()["status"], "interviewing")
+
+    def test_new_statuses_listed_and_not_ranked(self):
+        from jobsearch import ranking
+        self.assertIn("accepted", db.STATUSES)
+        self.assertIn("offer_declined", db.STATUSES)
+        self.assertIn("offer_declined", ranking.SKIP_STATUSES)
+        self.assertEqual(app_module.STATUS_NAMES["offer_declined"], "Offer Declined")
 
 
 class ReloadJobTests(FreshDbTest):

@@ -6,7 +6,8 @@ A small Flask app for running job searches on demand and tracking the results in
 - **Companies** you're watching are searched directly on their own careers site (free, no API quota) using the same search their careers page uses. Supported platforms: Workday, Oracle, UKG, ADP, Eightfold, iCIMS (Jibe), Radancy, Phenom, Rippling, Amazon, Greenhouse, Lever and Ashby. Results are filtered by title keywords and locations. Companies on other platforms fall back to a JSearch "*keywords* at *company*" query, which uses API quota.
 - **Starter data:** a brand-new database is loaded once from `seed/seed.json` — 56 Columbus-area companies (priority, Glassdoor rating, notes) and two saved Business Analyst searches.
 - **Benefits:** each job shows the benefits its posting mentions (401(k) match, PTO days, pension, bonus, tuition, parental leave...). A **Benefits** panel — from any job, even if its company isn't saved, or from the company list — holds Retirement / Sick & PTO / Commute / Bonus scores on the spreadsheet's 1-4 scales plus notes. **Look up benefits** (needs `OPENAI_API_KEY`) follows "benefits" links from the listing and careers site and has ChatGPT pull out facts, keeping each one's quote and source; quotes are checked against the page. When no page can be found it uses ChatGPT web search instead (marked "verify"). Suggested scores never overwrite the ones you've entered.
-- **Tracking:** every job gets a status (new, interested, applied, interviewing, offer, rejected, not a fit) and notes. Re-running a search never overwrites them.
+- **Tracking:** every job gets a status (new, interested, applied, interviewing, offer, accepted, offer declined, rejected,
+  not a fit) and notes. Re-running a search never overwrites them.
   Marking a job **Not a fit** asks why (Location, Government Clearance, Interest, Qualifications, No longer available):
   pick one or more. Cancel leaves the status as it was. Optional **Not a fit Notes** (up to 500 characters, one box
   however many reasons) go under the reasons, then Save. The reasons show as one tag on the card ("Why: Location,
@@ -17,11 +18,22 @@ A small Flask app for running job searches on demand and tracking the results in
   (Reference Number, Date Posted, Closing Date and Pay always, "not specified" when blank; **Date Added**, when the
   job was first saved, with how many days later it was applied to; plus Notes),
   **Description**, **Job Application Details**, then **Ranking**. On the card, the Applied button shows the date
-  ("✓ Applied Nov 20"), and a status badge shows only for Interviewing, Offer and Rejected.
-- **Job Application Details** (Resume Submitted, Response, Cover letter, Interview, Resume Update page, copy location,
-  Chances, Application Notes, Interview Notes) show on Applied, Interviewing and Offer jobs, and on Rejected or Not a
-  fit jobs that have any. Marking a job Applied opens them to fill in (all optional; Save or Skip). Moving a job back
-  to New or Interested asks whether to keep them: Yes keeps them hidden until it's Applied again, No clears them.
+  ("✓ Applied Nov 20"), and a status badge shows only for Interviewing, Offer, Accepted, Offer Declined and Rejected.
+- **Job Application Details** (Resume Submitted, Response, Cover letter, Resume Update page, copy location,
+  Chances, Application Notes; Interview 1 and its notes once a job reaches Interviewing; Offer Extended, Offer Status
+  and Offer Notes once it has an offer) show on Applied, Interviewing, Offer, Accepted and Offer Declined jobs, and on
+  Rejected or Not a fit jobs that have any. Marking a job Applied opens them to fill in (all optional; Save or Skip).
+  Moving a job back to New or Interested asks whether to keep them: Yes keeps them hidden until it's Applied again,
+  No clears them.
+- **Response to Resume** is filled in with today's date when a job is set to Interviewing, Offer or Rejected and it's
+  empty. When it already has a date, Interviewing and Rejected ask whether to replace it (Yes: today's date; No: keep
+  it). Interviewing then asks for the **Interview 1** date (starts empty; Skip to add it later). Interviews 2-4 and
+  their notes are saved too, and get their own boxes with the new job layout. The old Interview checkbox is gone and
+  the old Interview Notes became Interview 1 Notes.
+- **Offers:** setting a job to Offer fills in **Offer Extended** with today's date (asking first when it already has
+  one), then asks for **Offer Status** (Accepted or Declined) and **Offer Notes**, both optional. Accepted moves the job
+  to **Accepted** and Declined to **Offer Declined**, in that window or later with Edit; clearing Offer Status moves it
+  back to Offer. Accepted and Offer Declined jobs aren't ranked.
 - **Closing soon:** New and Interested jobs closing between today and 3 days from now are highlighted pink. The closing
   date comes from the listing when it gives one; it can also be set or changed under the job's details (Edit), and a
   date set there isn't replaced by the listing's.
@@ -55,8 +67,9 @@ job except Applied, Rejected and Not a fit gets rank numbers, shown in the middl
   (only when Rank Jobs is clicked, never on its own), and the jobs are ranked 1 = best. Click the label
   (or the link in an opened job's Ranking) for **Qualification Insights**, every qualification in the listing
   marked Full match, Partial Match or No match, or **Interest Insights**, every job summary point marked
-  Work you like, Fine in small doses, Keep to a minimum or No Interest Level Found, below the job's mix of work.
-  Each window is a table, least-wanted first, with each row colored by its level.
+  Work you like, Fine in small doses, Keep to a minimum or No Interest Level Found. Qualification Insights is a table,
+  least-wanted first, each row colored by its level. Interest Insights groups the points under **Responsibilities** by
+  level, least-wanted first, each group with its name across the top and its share of the listing's points on the left.
   Jobs ranked before Insights existed are read once more the next time Rank Jobs is clicked, or right away
   with the window's **Read this listing now** button (one AI read).
 - **Salary Rating** on the top of the pay range: 5 = $135k+, 4 = $125-135k, 3 = not listed,
