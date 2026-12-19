@@ -2820,3 +2820,27 @@ async function downloadTailored(button) {
         button.disabled = false;
     }
 }
+
+// --- tab check-ins: close the server window with the app -----------------------------------
+// Started from the desktop shortcut, the server stops once every tab of the app is closed, and its
+// command window closes with it. Each tab checks in when it loads and every minute (that also
+// re-registers it if the server restarted), and says goodbye when it's closed or reloaded; a reload
+// checks back in within the server's grace period. See jobsearch/autoexit.py.
+const TAB_ID = (window.crypto && crypto.randomUUID) ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+function tabSignal(kind) {
+    const body = JSON.stringify({ tab: TAB_ID });
+    if (kind === 'close' && navigator.sendBeacon) {
+        navigator.sendBeacon('/api/tab/close', new Blob([body], { type: 'application/json' }));
+        return;
+    }
+    fetch(`/api/tab/${kind}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body,
+                                keepalive: true }).catch(() => {});
+}
+
+tabSignal('ping');
+setInterval(() => tabSignal('ping'), 60000);
+window.addEventListener('pagehide', () => tabSignal('close'));
+// Back/forward can bring a page back from the browser's cache without reloading it.
+window.addEventListener('pageshow', e => { if (e.persisted) tabSignal('ping'); });

@@ -25,7 +25,11 @@ rem Open the browser once the server has had a moment to start
 start "" /b cmd /c "timeout /t 3 /nobreak >nul & start "" http://localhost:5001"
 
 echo Starting Job Search at http://localhost:5001
-echo Close this window to stop the server.
+echo The app stops, and this window closes, once every Job Search tab is closed.
+echo Closing this window also stops it.
 echo.
+rem Stop the server when the last tab of the app is closed (see jobsearch\autoexit.py).
+set JOBSEARCH_AUTO_EXIT=1
 %PY% app.py
-pause
+rem A clean stop closes the window; after an error it stays open so the message can be read.
+if errorlevel 1 pause

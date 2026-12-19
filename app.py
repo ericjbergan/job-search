@@ -1,16 +1,17 @@
 """Job Search web UI: run JSearch queries on demand and track the results."""
 
 import io
+import logging
 import os
 from datetime import date
 
 from dotenv import load_dotenv
-from flask import Flask, jsonify, render_template, request, send_file
+from flask import Flask, g, jsonify, render_template, request, send_file
 
 # Load .env before anything reads credentials.
 load_dotenv()
 
-from jobsearch import (ai, benefits, boards, db, geo, importer, jobhunt, jsearch, profile_files, ranking,
+from jobsearch import (ai, autoexit, benefits, boards, db, geo, importer, jobhunt, jsearch, profile_files, ranking,
                        ranking_files, skills, tailor)
 from jobsearch.pay import format_pay
 
@@ -40,6 +41,60 @@ PORT = int(os.getenv("JOBSEARCH_PORT", "5001"))  # 5000 is the book catalog
 
 def _error(message, code=400):
     return jsonify({"error": message}), code
+
+
+# --- stop when every tab is closed (start shortcut only; see autoexit.py) -----------------
+
+tabs = autoexit.TabTracker()
+
+
+def _is_tab_signal():
+    return request.path.startswith("/api/tab/")
+
+
+@app.before_request
+def _count_running_request():
+    # A request still running (Rank Jobs, checking companies) keeps the app up after the last tab closes.
+    if not _is_tab_signal() and not request.path.startswith("/static/"):
+        g.counted = True
+        tabs.request_started()
+
+
+@app.teardown_request
+def _uncount_running_request(exc=None):
+    if g.pop("counted", False):
+        tabs.request_finished()
+
+
+def _tab_id():
+    tab = str((request.get_json(silent=True, force=True) or {}).get("tab") or "").strip()
+    return tab if 0 < len(tab) <= 64 else None
+
+
+@app.route("/api/tab/ping", methods=["POST"])
+def api_tab_ping():
+    tab = _tab_id()
+    if not tab:
+        return _error("Missing tab id")
+    tabs.ping(tab)
+    return ("", 204)
+
+
+@app.route("/api/tab/close", methods=["POST"])
+def api_tab_close():
+    tab = _tab_id()
+    if tab:
+        tabs.close(tab)
+    return ("", 204)
+
+
+class _QuietTabSignals(logging.Filter):
+    """Keep the every-minute tab check-ins out of the server window's request log."""
+    def filter(self, record):
+        return "/api/tab/" not in record.getMessage()
+
+
+logging.getLogger("werkzeug").addFilter(_QuietTabSignals())
 
 
 @app.route("/")
@@ -795,6 +850,10 @@ if __name__ == "__main__":
     # and the start shortcut (which also installs) doesn't run then.
     from jobsearch import setup_check
     setup_check.install_if_needed()
+    # The start shortcut turns on stopping when every tab is closed. Only the process that serves
+    # pages watches (with the reloader, that's the child: WERKZEUG_RUN_MAIN is set there).
+    if autoexit.enabled() and os.getenv("WERKZEUG_RUN_MAIN") == "true":
+        autoexit.watch(tabs)
     # Auto-restart on Python file changes so a page refresh picks them up.
     # The reloader is separate from debug mode, which stays off (its console is an RCE vector).
     app.run(debug=False, use_reloader=True, port=PORT)

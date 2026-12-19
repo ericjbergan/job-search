@@ -2428,3 +2428,95 @@ class SetupCheckTests(unittest.TestCase):
         self.assertEqual(self.sc.missing_packages("Flask>=2\npython-dotenv>=1\n# x\n"), [])
         self.assertEqual(self.sc.missing_packages("surely-not-installed-pkg>=1\n"), ["surely-not-installed-pkg"])
 
+
+class AutoExitTests(FreshDbTest):
+    """The start shortcut's server stops once every tab is closed (jobsearch/autoexit.py)."""
+
+    def tracker(self):
+        from jobsearch import autoexit
+        self.now = 0.0
+        return autoexit.TabTracker(grace=15, clock=lambda: self.now)
+
+    def test_stops_after_the_last_tab_closes(self):
+        t = self.tracker()
+        self.assertFalse(t.should_exit())          # nothing has opened yet: keep waiting
+        t.ping("a")
+        t.ping("b")
+        t.close("a")
+        self.now = 100
+        self.assertFalse(t.should_exit())          # tab b is still open
+        t.close("b")
+        self.now = 114
+        self.assertFalse(t.should_exit())          # inside the grace period
+        self.now = 115
+        self.assertTrue(t.should_exit())
+
+    def test_reload_comes_back_in_time(self):
+        t = self.tracker()
+        t.ping("a")
+        t.close("a")                               # a reload says goodbye...
+        self.now = 2
+        t.ping("a2")                               # ...and checks back in as a new tab
+        self.now = 60
+        self.assertFalse(t.should_exit())
+
+    def test_quiet_tab_still_counts_and_unknown_close_is_ignored(self):
+        t = self.tracker()
+        t.ping("a")
+        self.now = 10_000                          # a sleeping tab stops checking in
+        self.assertFalse(t.should_exit())
+        t.close("never-opened")
+        self.now = 20_000
+        self.assertFalse(t.should_exit())
+
+    def test_waits_for_a_running_request(self):
+        t = self.tracker()
+        t.ping("a")
+        t.request_started()                        # e.g. Rank Jobs
+        t.close("a")
+        self.now = 100
+        self.assertFalse(t.should_exit())
+        t.request_finished()                       # the grace period starts over when it ends
+        self.now = 110
+        self.assertFalse(t.should_exit())
+        self.now = 115
+        self.assertTrue(t.should_exit())
+
+    def test_endpoints_and_request_counting(self):
+        from jobsearch import autoexit
+        t = autoexit.TabTracker(grace=0)
+        with mock.patch.object(app_module, "tabs", t):
+            self.assertEqual(self.client.post("/api/tab/ping", json={"tab": "x1"}).status_code, 204)
+            self.assertEqual(t.open_tabs(), 1)
+            self.assertEqual(self.client.post("/api/tab/ping", json={}).status_code, 400)
+            self.assertEqual(self.client.post("/api/tab/ping", json={"tab": "y" * 65}).status_code, 400)
+            self.client.get("/api/meta")           # an ordinary request is counted, then uncounted
+            self.assertEqual(t._busy, 0)
+            # sendBeacon's body arrives without a JSON content type
+            r = self.client.post("/api/tab/close", data=json.dumps({"tab": "x1"}), content_type="text/plain")
+            self.assertEqual(r.status_code, 204)
+            self.assertTrue(t.should_exit())
+
+    def test_watch_calls_stop_and_is_off_by_default(self):
+        from jobsearch import autoexit
+        t = autoexit.TabTracker(grace=0)
+        t.ping("a")
+        t.close("a")
+        stopped = []
+        with mock.patch.object(autoexit, "CHECK_SECONDS", 0.01):
+            autoexit.watch(t, stop=lambda: stopped.append(True)).join(2)
+        self.assertEqual(stopped, [True])
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("JOBSEARCH_AUTO_EXIT", None)
+            self.assertFalse(autoexit.enabled())
+            os.environ["JOBSEARCH_AUTO_EXIT"] = "1"
+            self.assertTrue(autoexit.enabled())
+
+    def test_shortcut_turns_it_on(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(root, "start-jobsearch.bat"), encoding="utf-8") as f:
+            bat = f.read()
+        self.assertIn("set JOBSEARCH_AUTO_EXIT=1", bat)
+        self.assertIn("if errorlevel 1 pause", bat)
+        with open(os.path.join(root, "setup.bat"), encoding="utf-8") as f:
+            self.assertIn("$s.WindowStyle=7", f.read())   # the shortcut starts minimized

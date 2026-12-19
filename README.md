@@ -41,6 +41,8 @@ A small Flask app for running job searches on demand and tracking the results in
 3. Open `.env` and paste your JSearch key after `JSEARCH_API_KEY=`.
 4. Double-click **Job Search** on the desktop. The app opens at http://localhost:5001.
 
+The app's server runs in a command window that the shortcut starts minimized on the taskbar. Its lines are a log of the browser's requests to the app, all on this computer. Leave it open while using the app; closing it stops the app. When the shortcut started it, the app also stops on its own about 15 seconds after the last Job Search tab is closed (a page refresh doesn't count), and the window closes. It waits for anything still running, like Rank Jobs, to finish first. A tab the browser put to sleep still counts as open. Starting the app with `py -3 app.py` leaves this off; set `JOBSEARCH_AUTO_EXIT=1` to turn it on. A shortcut made before this change opens the window full size: run `setup.bat` again, or set the shortcut's **Properties > Run** to **Minimized**.
+
 The database (`jobs.db`) is created on first run and loaded with the starter companies and searches. The server reloads itself when Python files change, so refreshing the page is enough to pick up edits.
 
 ## Ranking jobs
